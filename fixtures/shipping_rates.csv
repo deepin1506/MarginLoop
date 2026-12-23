@@ -1,0 +1,10 @@
+zone,max_kg,rate_inr
+local,0.5,42
+local,1,60
+local,1.5,78
+regional,0.5,55
+regional,1,79
+regional,1.5,103
+national,0.5,70
+national,1,106
+national,1.5,142

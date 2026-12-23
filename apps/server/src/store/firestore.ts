@@ -1,0 +1,48 @@
+import type { Proposal, Store, Ticket } from "./types";
+
+// Firestore-backed store for Cloud Run. Not exercised by the local demo or the automated checks.
+// Idempotency comes from DocumentReference.create(), which fails with ALREADY_EXISTS (gRPC 6)
+// if the ticket document exists, across instances and concurrent requests.
+
+const ALREADY_EXISTS = 6;
+
+export async function createFirestoreStore(opts: { projectId?: string; databaseId?: string; prefix?: string }): Promise<Store> {
+  const { Firestore } = await import("@google-cloud/firestore");
+  const db = new Firestore({ projectId: opts.projectId, databaseId: opts.databaseId, ignoreUndefinedProperties: true });
+  const prefix = opts.prefix ?? "marginloop";
+  const proposals = db.collection(`${prefix}_proposals`);
+  const tickets = db.collection(`${prefix}_tickets`);
+
+  return {
+    kind: `firestore (${opts.projectId ?? "default project"}/${opts.databaseId ?? "(default)"})`,
+    async putProposal(p: Proposal) {
+      await proposals.doc(p.proposalId).set(p);
+    },
+    async getProposal(id: string) {
+      const snap = await proposals.doc(id).get();
+      return snap.exists ? (snap.data() as Proposal) : null;
+    },
+    async createTicketOnce(t: Ticket) {
+      const ref = tickets.doc(t.ticketId);
+      try {
+        await ref.create(t);
+        return { ticket: t, created: true };
+      } catch (err) {
+        if ((err as { code?: number }).code !== ALREADY_EXISTS) throw err;
+        const snap = await ref.get();
+        return { ticket: snap.data() as Ticket, created: false };
+      }
+    },
+    async getTicket(id: string) {
+      const snap = await tickets.doc(id).get();
+      return snap.exists ? (snap.data() as Ticket) : null;
+    },
+    async putTicket(t: Ticket) {
+      await tickets.doc(t.ticketId).set(t);
+    },
+    async listTickets() {
+      const snap = await tickets.orderBy("createdAt", "desc").limit(50).get();
+      return snap.docs.map((d) => d.data() as Ticket);
+    },
+  };
+}

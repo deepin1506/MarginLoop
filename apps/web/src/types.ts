@@ -1,0 +1,77 @@
+// Shapes returned by the API. Core result types are shared with the backend; workflow types are mirrored.
+export type {
+  BoxForecast,
+  ComponentKey,
+  DimensionBreakdown,
+  DimensionKey,
+  MarginAnalysis,
+  SourceOrderRow,
+  TrialVerification,
+  Waterfall,
+} from "@marginloop/core";
+
+export interface AllowedFigure {
+  key: string;
+  label: string;
+  value: number;
+  unit: "inr" | "count" | "percent";
+}
+
+export interface TicketDraft {
+  title: string;
+  problem: string;
+  proposal: string;
+  expected_impact: string;
+  risks: string[];
+  cited_order_ids: string[];
+  figures_used: { key: string; value: number }[];
+}
+
+export interface Proposal {
+  proposalId: string;
+  status: "awaiting_approval" | "needs_revision" | "approved" | "rejected";
+  createdAt: string;
+  draft: TicketDraft | null;
+  draftHash: string | null;
+  issues: string[];
+  attempts: number;
+  drafter: { kind: "gemini" | "fake"; model: string };
+  evidence: {
+    sourceOrders: { orderId: string; why: string }[];
+    allowedFigures: AllowedFigure[];
+    forecast: { assumptions: string[] };
+  };
+  forecastSummary: {
+    fromBox: string;
+    toBox: string;
+    eligibleOrders: number;
+    savingsPerOrder: { shipping: number; packaging: number; returns: number; total: number };
+  };
+  target: { minSavingsPerOrder: number; minSettledOrders: number; description: string };
+  ticketId?: string;
+}
+
+export interface Ticket {
+  ticketId: string;
+  proposalId: string;
+  createdAt: string;
+  approvedBy: string;
+  status: "open" | "trial_met" | "trial_not_met" | "awaiting_settlements";
+  title: string;
+  draft: TicketDraft;
+  evidenceOrderIds: string[];
+  target: Proposal["target"];
+}
+
+export interface ApproveResult {
+  ticket: Ticket;
+  created: boolean;
+  note: string;
+}
+
+export interface Health {
+  ok: boolean;
+  store: string;
+  drafter: { kind: "gemini" | "fake"; model: string };
+  seller: string;
+}

@@ -1,0 +1,216 @@
+// Review-before-create screen. Spec asked to follow TriageAgent's RunDetail.tsx for the approval UI;
+// that repo was not reachable, so this follows the same pattern from scratch: show the draft, its
+// evidence and the checks it passed, then let a human approve or reject.
+
+import { useState } from "react";
+import { api, ApiError } from "../api";
+import { inr } from "../format";
+import type { AllowedFigure, ApproveResult, Health, Proposal, Ticket } from "../types";
+
+interface Props {
+  health: Health | null;
+  ticket: Ticket | null;
+  onTicket: (t: Ticket) => void;
+}
+
+function fmtFigure(f: AllowedFigure): string {
+  if (f.unit === "inr") return inr(f.value);
+  if (f.unit === "percent") return `${f.value}%`;
+  return String(f.value);
+}
+
+export function TicketSection({ health, ticket, onTicket }: Props) {
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [approver, setApprover] = useState("Kavita (owner)");
+  const [approvals, setApprovals] = useState<ApproveResult[]>([]);
+
+  const run = async <T,>(label: string, fn: () => Promise<T>) => {
+    setBusy(label);
+    setError(null);
+    try {
+      return await fn();
+    } catch (e) {
+      setError(e instanceof ApiError ? `${e.message}` : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const draft = () =>
+    run("draft", async () => {
+      setApprovals([]);
+      setProposal(await api.post<Proposal>("/api/proposals"));
+    });
+
+  const approve = () =>
+    run("approve", async () => {
+      const res = await api.post<ApproveResult>(`/api/proposals/${proposal!.proposalId}/approve`, {
+        draftHash: proposal!.draftHash,
+        approvedBy: approver,
+      });
+      setApprovals((a) => [...a, res]);
+      setProposal((p) => (p ? { ...p, status: "approved", ticketId: res.ticket.ticketId } : p));
+      onTicket(res.ticket);
+    });
+
+  const reject = () =>
+    run("reject", async () => setProposal(await api.post<Proposal>(`/api/proposals/${proposal!.proposalId}/reject`, { reason: "Seller declined" })));
+
+  const drafterLabel = (d: { kind: string; model: string }) => (d.kind === "gemini" ? `Gemini · ${d.model}` : "Offline template (Gemini test double)");
+  const figures = new Map(proposal?.evidence.allowedFigures.map((f) => [f.key, f]));
+  const why = new Map(proposal?.evidence.sourceOrders.map((o) => [o.orderId, o.why]));
+
+  return (
+    <section className="card" id="ticket">
+      <header className="section-head">
+        <span className="step-num">3</span>
+        <div>
+          <h2>Draft the trial ticket and approve it</h2>
+          <p className="muted">
+            Gemini writes the words. Every figure and order ID is checked against the computed evidence before you see it.
+            {health && <> Drafter: <b>{drafterLabel(health.drafter)}</b>.</>}
+          </p>
+        </div>
+      </header>
+
+      {!proposal && (
+        <button className="primary" onClick={draft} disabled={!!busy}>
+          {busy === "draft" ? "Drafting…" : "Draft trial proposal"}
+        </button>
+      )}
+      {error && <p className="badge bad">{error}</p>}
+
+      {proposal && (
+        <div className="review">
+          <div className="review-meta">
+            <span className={`status status-${proposal.status}`}>{proposal.status.replace("_", " ")}</span>
+            <span className="muted small">
+              {proposal.proposalId} · {drafterLabel(proposal.drafter)} · {proposal.attempts} attempt{proposal.attempts > 1 ? "s" : ""} · draft{" "}
+              <span className="mono">{proposal.draftHash ?? "–"}</span>
+            </span>
+          </div>
+
+          {proposal.status === "needs_revision" && (
+            <div className="badge bad">
+              <b>Draft failed validation, so it can't be approved.</b>
+              <ul>
+                {proposal.issues.map((i) => (
+                  <li key={i}>{i}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {proposal.draft && (
+            <div className="review-grid">
+              <article className="draft">
+                <h3>{proposal.draft.title}</h3>
+                <h4>Problem</h4>
+                <p>{proposal.draft.problem}</p>
+                <h4>Proposal</h4>
+                <p>{proposal.draft.proposal}</p>
+                <h4>Expected impact</h4>
+                <p>{proposal.draft.expected_impact}</p>
+                <h4>Risks</h4>
+                <ul>
+                  {proposal.draft.risks.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              </article>
+
+              <aside className="evidence">
+                <h4>Success target (set by the system)</h4>
+                <p className="target">{proposal.target.description}</p>
+
+                <h4>Forecast</h4>
+                <p>
+                  {proposal.forecastSummary.fromBox} → {proposal.forecastSummary.toBox}: {inr(proposal.forecastSummary.savingsPerOrder.total)} per
+                  order on {proposal.forecastSummary.eligibleOrders} eligible orders (shipping {inr(proposal.forecastSummary.savingsPerOrder.shipping)},
+                  packaging {inr(proposal.forecastSummary.savingsPerOrder.packaging)}, returns {inr(proposal.forecastSummary.savingsPerOrder.returns)}).
+                </p>
+
+                <h4>Figures quoted ✓ match computed values</h4>
+                <table className="data compact">
+                  <tbody>
+                    {proposal.draft.figures_used.map((f) => {
+                      const a = figures.get(f.key);
+                      return (
+                        <tr key={f.key}>
+                          <td>{a?.label ?? f.key}</td>
+                          <td className="num">{a ? fmtFigure(a) : f.value}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+
+                <h4>Cited source orders ✓ from the evidence</h4>
+                <ul className="order-cites">
+                  {proposal.draft.cited_order_ids.map((id) => (
+                    <li key={id}>
+                      <span className="mono">{id}</span> <span className="muted small">{why.get(id)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </aside>
+            </div>
+          )}
+
+          {proposal.status === "awaiting_approval" && (
+            <div className="actions">
+              <label>
+                Approved by <input value={approver} onChange={(e) => setApprover(e.target.value)} />
+              </label>
+              <button className="primary" onClick={approve} disabled={!!busy}>
+                {busy === "approve" ? "Creating ticket…" : "Approve & create ticket"}
+              </button>
+              <button onClick={reject} disabled={!!busy}>Reject</button>
+              <button onClick={draft} disabled={!!busy}>Regenerate</button>
+            </div>
+          )}
+          {proposal.status === "needs_revision" && (
+            <div className="actions">
+              <button className="primary" onClick={draft} disabled={!!busy}>{busy === "draft" ? "Drafting…" : "Regenerate"}</button>
+            </div>
+          )}
+          {proposal.status === "rejected" && (
+            <div className="actions">
+              <span className="muted">Rejected. No ticket was created.</span>
+              <button onClick={draft} disabled={!!busy}>Draft again</button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {ticket && (
+        <div className="ticket-card">
+          <div>
+            <span className="mono ticket-id">{ticket.ticketId}</span> <span className={`status status-${ticket.status}`}>{ticket.status.replace(/_/g, " ")}</span>
+          </div>
+          <div><b>{ticket.title}</b></div>
+          <div className="muted small">
+            Approved by {ticket.approvedBy} · {new Date(ticket.createdAt).toLocaleString("en-IN")} · from {ticket.proposalId}
+          </div>
+          {proposal?.status === "approved" && (
+            <div className="actions">
+              <button onClick={approve} disabled={!!busy}>Retry approval</button>
+              <span className="muted small">Retrying returns the same ticket. It never creates a second one.</span>
+            </div>
+          )}
+          {approvals.length > 0 && (
+            <ol className="approval-log small">
+              {approvals.map((r, i) => (
+                <li key={i}>
+                  {r.created ? "Created" : "Returned existing"} <span className="mono">{r.ticket.ticketId}</span> · {r.note}
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
