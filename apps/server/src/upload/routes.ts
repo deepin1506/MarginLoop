@@ -20,7 +20,7 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
 
 const describeTab = (t: Tab) => ({ name: t.name, headerRow: t.headerRow, rowCount: t.rows.length, columns: previewSamples(t) });
 
-export function registerUploads(app: FastifyInstance, uploads: Uploads, boxes: { boxCode: string; description: string; lengthCm: number; widthCm: number; heightCm: number }[]): void {
+export function registerUploads(app: FastifyInstance, uploads: Uploads, boxes: { boxCode: string; description: string; lengthCm: number; widthCm: number; heightCm: number }[], onSuggest?: (byGemini: boolean) => void): void {
   app.addContentTypeParser("application/octet-stream", { parseAs: "buffer", bodyLimit: MAX_FILE_BYTES }, (_req, body, done) => done(null, body));
 
   app.get("/api/uploads/options", async () => ({
@@ -41,7 +41,11 @@ export function registerUploads(app: FastifyInstance, uploads: Uploads, boxes: {
     return reply.status(201).send({ fileId: f.fileId, name: f.name, tabs: f.tabs.map(describeTab) });
   });
 
-  app.post("/api/uploads/suggest", async (req) => uploads.suggest(parse(SuggestBody, req.body).sheet));
+  app.post("/api/uploads/suggest", async (req) => {
+    const s = await uploads.suggest(parse(SuggestBody, req.body).sheet);
+    onSuggest?.(s.by.kind === "gemini");
+    return s;
+  });
 
   app.post("/api/uploads/inspect", async (req) => {
     const b = parse(InspectBody, req.body);

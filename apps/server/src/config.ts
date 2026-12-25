@@ -20,6 +20,8 @@ export interface Config {
   criticModel?: string;
   mcp: { allowedHosts: string[]; apiKey?: string };
   passcode?: string;
+  /** The agent that prepares disputes. Off unless both are set. */
+  triageAgent?: { url: string; key: string };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -30,6 +32,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (env.K_SERVICE && !passcode) throw new Error("Set APP_PASSCODE before running on Cloud Run");
   const thinking = (env.GEMINI_THINKING || "low") as Thinking;
   if (!THINKING_LEVELS.includes(thinking)) throw new Error(`GEMINI_THINKING must be one of ${THINKING_LEVELS.join(", ")}`);
+  const triageUrl = env.TRIAGE_AGENT_URL?.trim();
+  const triageKey = env.TRIAGE_AGENT_KEY?.trim();
+  if (!triageUrl !== !triageKey) throw new Error("Set both TRIAGE_AGENT_URL and TRIAGE_AGENT_KEY, or neither");
   return {
     port: Number(env.PORT ?? 8080),
     // Without a passcode, only this computer can open the app. Otherwise anyone on the same Wi-Fi could.
@@ -56,5 +61,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     // What visitors type to open the web app. Unset means open, which is only allowed off Cloud Run.
     passcode,
+    // Its key is TriageAgent's own API_KEY. From Secret Manager on Cloud Run.
+    triageAgent: triageUrl && triageKey ? { url: triageUrl, key: triageKey } : undefined,
   };
 }

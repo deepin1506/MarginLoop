@@ -8,8 +8,8 @@ Built for Gemini 4 Sprints · Open Innovation / AI for India. **All data in this
 
 > **Relation to Drilldown and TriageAgent.** The spec asked to reuse code from these two repos. They
 > are private and weren't accessible when this was built, so MarginLoop was written from scratch at
-> the spec's file paths. The plan now is to connect the three as separate agents. The MCP server
-> below is the first step.
+> the spec's file paths. TriageAgent existed before this sprint. It is now
+> [connected as a separate agent](#agents-that-work-together) over A2A. Drilldown isn't connected yet.
 
 ## Run it locally
 
@@ -144,6 +144,32 @@ sheet → code reads it → Gemini suggests which column is which → seller con
 
 Limits: one product at a time, one row per order, and no GST, TCS or TDS yet, so many real settlement sheets will be refused. The forecast uses sample boxes and sample shipping rates, and warns when they don't match the seller's fees. Verify works only for the demo seller. The MCP tools also stay on the demo data.
 
+## Agents that work together
+
+Verify finds settled trial orders whose shipping was billed above the rate table: 3 orders, ₹84.00 in the demo. MarginLoop can ask **TriageAgent**, a separate agent in its own repo and language (Python, LangGraph), to prepare the dispute. The two talk over [A2A](https://a2a-protocol.org) 1.0, using the official SDKs on both sides.
+
+| Step | Who | What happens |
+|---|---|---|
+| 1 | Seller | Clicks **Ask TriageAgent to prepare a dispute** on the Verify screen |
+| 2 | MarginLoop | Sends the order rows and amounts it calculated. No free text and no names |
+| 3 | TriageAgent | Picks the team, writes the ticket, then stops and asks for approval (`INPUT_REQUIRED`) |
+| 4 | MarginLoop | Checks every order and amount against what it sent. An extra or changed figure stops the proposal |
+| 5 | Seller | Reads the exact ticket, then approves or rejects it |
+| 6 | TriageAgent | Files it only if the approval carries that proposal's fingerprint |
+
+**The ticket goes into TriageAgent's practice ticket system, not to a real marketplace.** Only the sample orders are ever sent: MarginLoop refuses to send an uploaded sheet's orders.
+
+If the answer to an approval gets lost, MarginLoop says it doesn't know whether the ticket was filed. The next click looks the job up and doesn't file again.
+
+The **Agents** screen shows each AI helper inside MarginLoop with its last job, and the card TriageAgent publishes about itself. It says "Connected" only after reading the card and having the key accepted.
+
+| Setting | What it is |
+|---|---|
+| `TRIAGE_AGENT_URL` | TriageAgent's address. Must be `https://`, except on your own computer |
+| `TRIAGE_AGENT_KEY` | Its `API_KEY`. MarginLoop sends it only to that address |
+
+Set both or neither. The code is in [`agents/`](apps/server/src/agents).
+
 ## MCP server: MarginLoop as tools for other agents
 
 Any AI app that speaks [MCP](https://modelcontextprotocol.io) can use MarginLoop's calculations. All four tools are **read-only**. Drafting and approving a ticket stay on the seller's screen, so an agent can't approve one through MCP.
@@ -267,13 +293,18 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | POST | `/api/proposals/:id/reject` | |
 | GET | `/api/tickets`, `/api/tickets/:id` | |
 | POST | `/api/tickets/:id/verify` | Loads the later settlement, stores the verdict on the ticket |
+| GET | `/api/dispute?waitMs=` | The overcharged orders and where their dispute stands. Waits up to `waitMs` while TriageAgent works |
+| POST | `/api/dispute` | Asks TriageAgent to prepare the dispute → `202` |
+| POST | `/api/dispute/decision` | `{ approved, proposalHash, approvedBy }` → files that exact proposal, or drops it |
+| GET | `/api/agents` | The AI helpers and connected agents, with their last jobs |
+| POST | `/api/agents/check` | Reads TriageAgent's card and tries the key |
 | POST | `/mcp` | The MCP tools above, for other agents. Needs the key when `MCP_API_KEY` is set |
 
 ## Layout
 
 ```
 packages/core/        Pure TypeScript calculations (no I/O): profit, contribution, forecast, verify, CSV validation
-apps/server/          Fastify API, MCP server, Gemini drafter, guardrails, second AI check, workflow, memory/file/Firestore stores
+apps/server/          Fastify API, MCP server, Gemini drafter, guardrails, second AI check, workflow, A2A client, memory/file/Firestore stores
 apps/web/             React + Vite UI. One screen per step, with layouts for phone, tablet and laptop (App.tsx, ui.tsx, styles.css)
 fixtures/             Synthetic orders, settlements, boxes, rate table, manifest.json
 scripts/              Fixture generator, Gemini checks and timings
@@ -350,6 +381,7 @@ What's done and what remains:
 - [x] Make one live Gemini call with a real key. `gemini-helium` wrote a ticket that passed the checks on its first try, in 63 seconds.
 - [x] Add sign-in for the web app (`APP_PASSCODE`). `--allow-unauthenticated` only means that anyone can reach the sign-in screen. Real sellers would need their own accounts.
 - [ ] To let other agents call `/mcp` there, store a key as the `mcp-api-key` secret, then add `MCP_API_KEY=mcp-api-key:latest` to `--set-secrets` and the service's hostname as `MCP_ALLOWED_HOSTS`. Until then it answers `403`.
+- [ ] Connect the deployed app to TriageAgent. Deploy TriageAgent with its A2A endpoint first, save its key with `bash deploy/save-secret.sh triage-key PROJECT_ID`, then add `TRIAGE_AGENT_URL` to `--set-env-vars` and `TRIAGE_AGENT_KEY=triage-agent-key:latest` to `--set-secrets`. So far the two have only run together on one computer, with a scripted model in TriageAgent.
 - [ ] Uploads live in one server's memory, so they're forgotten when the app sleeps or restarts. Keep `--max-instances 1`, or they'll vanish between requests.
 - [ ] Verify an uploaded trial against a later sheet. Today only the demo seller has one.
 - [ ] The "internal ticket" is a Firestore document. Connect it to a real tracker if one is needed.

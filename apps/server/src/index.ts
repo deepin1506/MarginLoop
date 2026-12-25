@@ -1,3 +1,4 @@
+import { A2AAgent } from "./agents/a2a-client";
 import { buildApp } from "./app";
 import { loadConfig, type Config } from "./config";
 import { GeminiCritic, type Critic } from "./critic/critic";
@@ -57,6 +58,7 @@ const app = await buildApp({
   drafter: makeDrafter(cfg),
   critic: makeCritic(cfg),
   mapper: makeMapper(cfg),
+  triageAgent: cfg.triageAgent && new A2AAgent({ name: "TriageAgent", ...cfg.triageAgent }),
   webDist: cfg.webDist,
   mcp: cfg.mcp,
   auth: { passcode: cfg.passcode },

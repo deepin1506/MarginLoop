@@ -89,3 +89,47 @@ export interface Health {
   drafter: { kind: "gemini" | "fake"; model: string };
   seller: string;
 }
+
+export interface DisputeRequest {
+  orders: { order_id: string; order_date: string; zone: string; billed: number; expected: number; overcharged: number }[];
+  total_overcharged: number;
+}
+export interface Dispute {
+  disputeId: string;
+  createdAt: string;
+  updatedAt: string;
+  state: "asking" | "awaiting_approval" | "filing" | "filed" | "rejected" | "failed" | "unconfirmed";
+  request: DisputeRequest;
+  proposal?: {
+    proposal_hash: string;
+    team: string;
+    why_this_team: string;
+    ticket: { short_description: string; description: string };
+    citations: { id: string; title: string; section: string }[];
+  };
+  approvedBy?: string;
+  ticket?: { number: string; team: string; assigned: boolean };
+  error?: string;
+}
+export interface DisputeView {
+  request: DisputeRequest | null;
+  connected: boolean;
+  dispute: Dispute | null;
+}
+
+export interface LastJob {
+  at: string;
+  text: string;
+}
+export interface AgentsInfo {
+  helpers: { id: "writer" | "checker" | "columns"; model: string | null; on: boolean; last: LastJob | null }[];
+  agents: {
+    id: "triageagent";
+    status: "not_set_up" | "unchecked" | "connected" | "unreachable" | "key" | "card" | "lost" | "answer";
+    why?: string;
+    host?: string;
+    card?: { name: string; description: string; version: string; protocolVersion: string; skills: { id: string; name: string; description: string }[] };
+    checkedAt?: string;
+    last: LastJob | null;
+  }[];
+}

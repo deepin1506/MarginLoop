@@ -73,10 +73,12 @@ const PATHS = {
   forecast: "M12 3.5 4.5 7.6v8.8L12 20.5l7.5-4.1V7.6L12 3.5ZM4.7 7.8 12 11.8l7.3-4M12 11.8v8.5",
   ticket: "M7 3.5h7.5L18.5 7.5v13h-13v-17H7ZM9 11h6M9 15h4",
   verify: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM8.4 12.2l2.5 2.5 4.8-5.2",
+  agents: "M6 7.5a2.5 2.5 0 1 0 0 .1M18 5.5a2.5 2.5 0 1 0 0 .1M14.5 18.5a2.5 2.5 0 1 0 0 .1M8.3 8.6l2.6 7.6M8.4 7l4.7-1M16.6 7.9l-3.4 8.3",
 } as const;
-export type StepId = keyof typeof PATHS;
+export type PageId = keyof typeof PATHS;
+export type StepId = Exclude<PageId, "agents">;
 
-export function StepIcon({ id }: { id: StepId }) {
+export function StepIcon({ id }: { id: PageId }) {
   return (
     <svg className="icon" viewBox="0 0 24 24" aria-hidden>
       <path d={PATHS[id]} />

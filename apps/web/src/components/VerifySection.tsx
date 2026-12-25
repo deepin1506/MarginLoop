@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, messageOf } from "../api";
 import { count, inr, inrSigned, pct } from "../format";
 import type { GroupComparison, Ticket, TrialVerification } from "../types";
+import { DisputeCard } from "./DisputeCard";
 import { BusyButton } from "./loading";
 import { useToast } from "./toast";
 import { DataTable, PageHead, Stat } from "./ui";
@@ -145,6 +146,8 @@ export function VerifySection({ ticket, onTicket }: { ticket: Ticket | null; onT
               )}
             </section>
           )}
+
+          {v.exceptions.length > 0 && <DisputeCard defaultApprover={ticket?.approvedBy ?? ""} />}
 
           <div className="two-col">
             <section className="card">

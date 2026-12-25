@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, currentDataset, messageOf } from "./api";
+import { AgentsSection } from "./components/AgentsSection";
 import { AnalyzeSection } from "./components/AnalyzeSection";
 import { ForecastSection } from "./components/ForecastSection";
 import { ScreenSkeleton } from "./components/loading";
 import { useSignOut } from "./components/SignInGate";
 import { TicketSection } from "./components/TicketSection";
 import { useToast } from "./components/toast";
-import { Brand, StepIcon, type StepId } from "./components/ui";
+import { Brand, StepIcon, type PageId, type StepId } from "./components/ui";
 import { UploadPanel } from "./components/UploadPanel";
 import { VerifySection } from "./components/VerifySection";
 import { inr } from "./format";
@@ -30,15 +31,15 @@ const VERIFY_NOTE: Record<Ticket["status"], string> = {
   awaiting_settlements: "Waiting for payouts",
 };
 
-/** The step in the address, so the back button and links work. */
-function useStep(steps: StepId[]): StepId {
+/** The page in the address, so the back button and links work. */
+function usePage(steps: StepId[]): PageId {
   const [hash, setHash] = useState(() => location.hash.slice(1));
   useEffect(() => {
     const onChange = () => setHash(location.hash.slice(1));
     window.addEventListener("hashchange", onChange);
     return () => window.removeEventListener("hashchange", onChange);
   }, []);
-  return steps.find((s) => s === hash) ?? "analyze";
+  return hash === "agents" ? hash : (steps.find((s) => s === hash) ?? "analyze");
 }
 
 export function App() {
@@ -95,7 +96,7 @@ export function App() {
   const show = (datasetId: string | null) => {
     currentDataset.set(datasetId);
     setNotice(null);
-    for (const id of ["gemini", "ticket", "verify"]) toast.dismiss(id); // they were about the other data
+    for (const id of ["gemini", "ticket", "verify", "dispute"]) toast.dismiss(id); // they were about the other data
     setUploading(false);
     location.hash = "analyze";
     window.scrollTo(0, 0);
@@ -104,7 +105,7 @@ export function App() {
 
   const isUpload = data ? data.info.kind === "upload" : currentDataset.get() !== null;
   const steps = isUpload ? STEP_IDS.filter((s) => s !== "verify") : STEP_IDS;
-  const step = useStep(steps);
+  const step = usePage(steps);
 
   // A new step starts at its top, with focus on its title.
   const shown = useRef(step);
@@ -124,8 +125,9 @@ export function App() {
     verify: !data ? "" : ticket ? VERIFY_NOTE[ticket.status] : "After approval",
   };
   const done = (s: StepId) => (s === "ticket" && !!ticket) || (s === "verify" && ticket?.status === "trial_met");
-  const next = steps[steps.indexOf(step) + 1];
-  const back = steps[steps.indexOf(step) - 1];
+  const at = steps.findIndex((s) => s === step); // -1 on the Agents screen, which isn't a step
+  const next = at < 0 ? undefined : steps[at + 1];
+  const back = at < 0 ? undefined : steps[at - 1];
 
   return (
     <div className={`shell${uploading ? " is-uploading" : ""}${isUpload ? " is-upload" : ""}`}>
@@ -143,6 +145,13 @@ export function App() {
                 </span>
               </a>
             ))}
+            <a className="agents-link" href="#agents" aria-current={step === "agents" ? "page" : undefined}>
+              <StepIcon id="agents" />
+              <span>
+                Agents
+                <small>Who works with you</small>
+              </span>
+            </a>
           </nav>
         )}
         {seller && (
@@ -198,6 +207,10 @@ export function App() {
                 <VerifySection ticket={ticket} onTicket={setTicket} />
               </div>
             )}
+
+            <div id="step-agents" hidden={step !== "agents"}>
+              <AgentsSection active={step === "agents" && !uploading} />
+            </div>
 
             <div className="pager">
               {back && <a className="button" href={`#${back}`}>Back to {LABELS[back].toLowerCase()}</a>}

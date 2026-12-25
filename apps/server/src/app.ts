@@ -2,6 +2,9 @@ import { existsSync } from "node:fs";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { COMPONENTS, DataError, DIMENSIONS, sourceOrders, type ComponentKey, type DimensionKey } from "@marginloop/core";
+import type { A2AAgent } from "./agents/a2a-client";
+import { Disputes, type DisputeOptions } from "./agents/disputes";
+import { Roster } from "./agents/roster";
 import { registerAuth, type AuthOptions } from "./auth";
 import type { Critic } from "./critic/critic";
 import { DraftJobs, MAX_WAIT_MS } from "./draft-jobs";
@@ -24,6 +27,8 @@ export interface AppDeps {
   mcp?: McpHttpOptions;
   auth?: AuthOptions;
   mapper?: SheetMapper; // suggests columns for uploaded sheets. By name when unset
+  triageAgent?: A2AAgent; // prepares disputes, over A2A. Not connected when unset
+  disputes?: Pick<DisputeOptions, "pollMs" | "giveUpMs">; // shorter waits, for tests
   logger?: boolean;
   now?: () => Date;
 }
@@ -36,6 +41,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const uploads = new Uploads(engine, deps.drafter, deps.mapper ?? new NameMapper(), deps.now, deps.critic);
   const drafts = new DraftJobs(undefined, (err) => app.log.error(err));
   const demo: Dataset = { id: "demo", engine, workflow: new Workflow(engine, deps.store, deps.drafter, deps.now, deps.critic), told: [], notes: [], files: [] };
+
+  const disputes = new Disputes(engine, deps.store, deps.triageAgent, { ...deps.disputes, now: deps.now, onError: (err) => app.log.error(err) });
+  const roster = new Roster(deps.triageAgent, deps.critic, deps.now);
+  const draft = async (d: Dataset, opts?: { offline?: boolean }) => {
+    const p = await d.workflow.createProposal(opts);
+    roster.drafted(p);
+    return p;
+  };
 
   /** The demo seller, or the upload named in the request. In a header, so the ID stays out of URLs and logs. */
   const dataset = (req: FastifyRequest): Dataset => {
@@ -69,7 +82,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const { id, told, notes, files } = dataset(req);
     return { kind: id === demo.id ? "demo" : "upload", told, notes, files };
   });
-  registerUploads(app, uploads, engine.ds.boxes);
+  registerUploads(app, uploads, engine.ds.boxes, (byGemini) => roster.readColumns(byGemini));
 
   // 1. Analyze the margin drop.
   app.get("/api/analysis", async (req) => dataset(req).engine.analysis);
@@ -99,12 +112,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // 3. Draft, preview and approve a ticket.
   app.post<{ Body: { offline?: boolean } | null }>("/api/proposals", async (req, reply) =>
-    reply.status(201).send(await dataset(req).workflow.createProposal({ offline: req.body?.offline === true })),
+    reply.status(201).send(await draft(dataset(req), { offline: req.body?.offline === true })),
   );
   // The same draft for browsers, which can't hold one request open as long as Gemini may need.
   app.post("/api/drafts", async (req, reply) => {
     const d = dataset(req);
-    return reply.status(202).send(drafts.start(d.id, () => d.workflow.createProposal()));
+    return reply.status(202).send(drafts.start(d.id, () => draft(d)));
   });
   app.get<{ Params: { id: string }; Querystring: { waitMs?: string } }>("/api/drafts/:id", async (req) =>
     drafts.wait(dataset(req).id, req.params.id, Number(req.query.waitMs ?? MAX_WAIT_MS) || 0),
@@ -130,6 +143,37 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // An upload has no later sheet yet, and must never be checked against the demo's trial.
     if (d.id !== demo.id) throw new HttpError(409, "Verify isn't available for uploaded sheets yet.");
     return d.workflow.verifyTicket(req.params.id);
+  });
+
+  // 5. Ask TriageAgent to dispute the overcharged shipping. Only the demo's made-up orders are ever sent.
+  const demoOnly = (req: FastifyRequest) => {
+    if (dataset(req).id !== demo.id) throw new HttpError(409, "Disputes work only with the demo seller's sample orders.");
+  };
+  app.get<{ Querystring: { waitMs?: string } }>("/api/dispute", async (req) => {
+    demoOnly(req);
+    return disputes.view(Number(req.query.waitMs ?? 0) || 0);
+  });
+  app.post("/api/dispute", async (req, reply) => {
+    demoOnly(req);
+    return reply.status(202).send(await disputes.ask());
+  });
+  app.post<{ Body: { approved?: unknown; proposalHash?: unknown; approvedBy?: unknown } | null }>("/api/dispute/decision", async (req) => {
+    demoOnly(req);
+    return disputes.decide(req.body ?? {});
+  });
+
+  // Who works with MarginLoop. The check wakes TriageAgent, so it's separate from the quick answer.
+  const agents = async () => ({
+    helpers: roster.helpers(
+      demo.workflow.drafterInfo.kind === "gemini" ? demo.workflow.drafterInfo.model : null,
+      deps.mapper && !(deps.mapper instanceof NameMapper) ? "Gemini" : null,
+    ),
+    agents: [roster.agent(await disputes.current())],
+  });
+  app.get("/api/agents", agents);
+  app.post("/api/agents/check", async () => {
+    await roster.check();
+    return agents();
   });
 
   // The same calculations for other agents, over MCP.

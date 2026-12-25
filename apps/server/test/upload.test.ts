@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ApiError } from "@google/genai";
 import { describe, expect, it } from "vitest";
+import { A2AAgent } from "../src/agents/a2a-client";
 import { buildApp } from "../src/app";
 import { FakeDrafter } from "../src/drafter/fake";
 import { Engine } from "../src/engine";
@@ -138,6 +139,20 @@ describe("sheet upload: keeping things separate", () => {
     const status = async (id: string) => (await app.inject({ url: "/api/analysis", headers: { "x-dataset-id": id } })).statusCode;
     expect(await status(ids[0]!)).toBe(410);
     expect(await status(ids[1]!)).toBe(200);
+  });
+});
+
+describe("sheet upload: other agents", () => {
+  it("never sends a seller's own orders to another agent", async () => {
+    const calls: unknown[] = [];
+    const fetch = (async (url: unknown) => (calls.push(url), Response.json({}))) as unknown as typeof globalThis.fetch;
+    const triageAgent = new A2AAgent({ name: "TriageAgent", url: "https://triage.example", key: "test", fetch });
+    const app = await buildApp({ engine, store: new MemoryStore(), drafter: new FakeDrafter(), triageAgent });
+    const id = await upload(app);
+    expect((await post(app, "/api/dispute", {}, id)).statusCode).toBe(409);
+    expect((await post(app, "/api/dispute/decision", { approved: true }, id)).statusCode).toBe(409);
+    expect((await get(app, "/api/dispute", id)).error).toMatch(/sample orders/);
+    expect(calls).toEqual([]);
   });
 });
 
