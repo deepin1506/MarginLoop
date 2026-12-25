@@ -63,11 +63,13 @@ export class Workflow {
     let issues: string[] = [];
     let attempts = 0;
     let draft: Proposal["draft"] = null;
+    let drafter = this.drafterInfo;
 
     while (attempts < MAX_DRAFT_ATTEMPTS) {
       attempts++;
       try {
         const res = await this.drafter.draft(evidence, feedback);
+        drafter = res.drafter;
         const check = checkDraft(res.raw, evidence);
         if (check.ok) {
           draft = check.draft!;
@@ -93,7 +95,7 @@ export class Workflow {
       draftHash: draft ? hashOf({ draft, target, savings: forecastSummary.savingsPerOrder }) : null,
       issues,
       attempts,
-      drafter: this.drafterInfo,
+      drafter,
       evidence,
       forecastSummary,
       target,

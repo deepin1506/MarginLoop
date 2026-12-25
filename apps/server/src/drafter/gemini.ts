@@ -39,6 +39,6 @@ export class GeminiDrafter implements Drafter {
     } catch {
       raw = { _unparseable: text.slice(0, 500) };
     }
-    return { raw, drafter: { kind: this.kind, model: this.model } };
+    return { raw, drafter: { kind: this.kind, model: res.modelVersion || this.model } };
   }
 }
