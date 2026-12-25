@@ -12,7 +12,12 @@ import {
   type TrialVerification,
 } from "@marginloop/core";
 
-/** Loads the fixtures once and caches every computed result. All math lives in @marginloop/core. */
+export type ReadFile = (name: string) => string;
+
+/** Reads files from a folder, such as fixtures/. */
+export const readFrom = (dir: string): ReadFile => (f) => readFileSync(join(dir, f), "utf8");
+
+/** Loads one seller's data once and caches every computed result. All math lives in @marginloop/core. */
 export class Engine {
   readonly ds: Dataset;
   readonly analysis: MarginAnalysis;
@@ -22,7 +27,11 @@ export class Engine {
   private trialDs?: Dataset;
   private verification?: TrialVerification;
 
-  constructor(private fixturesDir: string) {
+  readonly read: ReadFile;
+
+  /** Takes a folder, or a function that returns a file's text by name (used for uploads). */
+  constructor(source: string | ReadFile) {
+    this.read = typeof source === "string" ? readFrom(source) : source;
     this.ds = loadDataset(this.read);
     const r = analyzeMargin(this.ds);
     this.analysis = r.analysis;
@@ -30,8 +39,6 @@ export class Engine {
     this.cur = r.cur;
     this.forecast = forecastBoxChange(this.ds, this.cur);
   }
-
-  private read = (f: string) => readFileSync(join(this.fixturesDir, f), "utf8");
 
   get trialKey(): string {
     const { seller, sku, trialConfig: t } = this.ds;

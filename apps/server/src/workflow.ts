@@ -6,21 +6,12 @@ import type { Drafter } from "./drafter/types";
 import type { Engine } from "./engine";
 import { buildEvidence } from "./evidence";
 import { checkDraft } from "./guardrails";
+import { HttpError } from "./http-error";
 import { LlmError } from "./llm/errors";
 import { TOTAL_MS } from "./llm/retry";
 import type { ForecastSummary, Proposal, Store, Ticket, TicketStatus } from "./store/types";
 
 export const MAX_DRAFT_ATTEMPTS = 2;
-
-export class HttpError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public details?: unknown,
-  ) {
-    super(message);
-  }
-}
 
 export function ticketIdFor(trialKey: string): string {
   return "ML-" + createHash("sha256").update(trialKey).digest("hex").slice(0, 8).toUpperCase();
@@ -60,7 +51,11 @@ export class Workflow {
 
   /** Draft node + guardrail node, with one retry that feeds guardrail issues back to the model. */
   async createProposal(): Promise<Proposal> {
+    if (this.engine.forecast.target.minSavingsPerOrder < 1) {
+      throw new HttpError(409, "The smaller box wouldn't save enough on these orders, so there's no trial to draft.");
+    }
     const evidence = buildEvidence(this.engine);
+    if (evidence.sourceOrders.length < 3) throw new HttpError(409, "There are too few orders that fit the smaller box to draft a trial.");
     let feedback: string[] | undefined;
     let issues: string[] = [];
     let attempts = 0;
@@ -172,6 +167,10 @@ export class Workflow {
     p.rejectedReason = (reason ?? "").slice(0, 300);
     await this.store.putProposal(p);
     return p;
+  }
+
+  listTickets(): Promise<Ticket[]> {
+    return this.store.listTickets();
   }
 
   async getTicket(id: string): Promise<Ticket> {

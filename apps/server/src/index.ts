@@ -3,13 +3,15 @@ import { loadConfig, type Config } from "./config";
 import { FakeDrafter } from "./drafter/fake";
 import { FallbackDrafter } from "./drafter/fallback";
 import { GeminiDrafter } from "./drafter/gemini";
-import { loadSystemInstruction } from "./drafter/prompt";
+import { loadPrompt, loadSystemInstruction } from "./drafter/prompt";
 import type { Drafter } from "./drafter/types";
 import { Engine } from "./engine";
+import { GeminiJson } from "./llm/gemini-json";
 import type { TryLog } from "./llm/retry";
 import { createFirestoreStore } from "./store/firestore";
 import { MemoryStore } from "./store/memory";
 import type { Store } from "./store/types";
+import { GeminiMapper, NameMapper, type SheetMapper } from "./upload/mapper";
 
 async function makeStore(cfg: Config): Promise<Store> {
   if (cfg.store === "firestore") return createFirestoreStore(cfg.firestore);
@@ -17,15 +19,24 @@ async function makeStore(cfg: Config): Promise<Store> {
   return new MemoryStore(cfg.dataFile);
 }
 
+/** Gemini settings when it should be used, otherwise undefined. */
+function geminiKey(cfg: Config): string | undefined {
+  if (cfg.drafter === "gemini" && !cfg.geminiApiKey) throw new Error("DRAFTER=gemini but GEMINI_API_KEY is not set");
+  return cfg.drafter === "fake" ? undefined : cfg.geminiApiKey;
+}
+
+const logTry = (entry: TryLog) => console.log(JSON.stringify({ msg: "gemini call", ...entry }));
+
+function makeMapper(cfg: Config): SheetMapper {
+  const key = geminiKey(cfg);
+  if (!key) return new NameMapper();
+  return new GeminiMapper(new GeminiJson(key, cfg.geminiModel, { log: logTry }), loadPrompt(cfg.promptsDir, "sheet-mapping.system.md"));
+}
+
 function makeDrafter(cfg: Config): Drafter {
-  const wantGemini = cfg.drafter === "gemini" || (cfg.drafter === "auto" && cfg.geminiApiKey);
-  if (wantGemini) {
-    if (!cfg.geminiApiKey) throw new Error("DRAFTER=gemini but GEMINI_API_KEY is not set");
-    const log = (entry: TryLog) => console.log(JSON.stringify({ msg: "gemini call", ...entry }));
-    const gemini = new GeminiDrafter(cfg.geminiApiKey, cfg.geminiModel, loadSystemInstruction(cfg.promptsDir), { log });
-    return new FallbackDrafter(gemini, new FakeDrafter());
-  }
-  return new FakeDrafter();
+  const key = geminiKey(cfg);
+  if (!key) return new FakeDrafter();
+  return new FallbackDrafter(new GeminiDrafter(key, cfg.geminiModel, loadSystemInstruction(cfg.promptsDir), { log: logTry }), new FakeDrafter());
 }
 
 const cfg = loadConfig();
@@ -34,6 +45,7 @@ const app = await buildApp({
   engine,
   store: await makeStore(cfg),
   drafter: makeDrafter(cfg),
+  mapper: makeMapper(cfg),
   webDist: cfg.webDist,
   mcp: cfg.mcp,
   auth: { passcode: cfg.passcode },

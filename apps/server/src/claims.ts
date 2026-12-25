@@ -106,7 +106,7 @@ export function coreFigures(engine: Engine): Figure[] {
     { key: "projected_returns_savings_per_order", label: "Projected reverse-shipping savings per order", value: round2(f.savingsPerOrder.returns), unit: "inr", basis: replay, sourceOrderIds: f.eligibleOrderIds },
     { key: "projected_period_savings", label: `Projected savings on ${c.label} eligible orders`, value: round2(f.periodSavings), unit: "inr", basis: "Savings per eligible order × eligible orders", sourceOrderIds: f.eligibleOrderIds },
     { key: "eligible_orders", label: "Eligible single-unit orders replayed", value: f.eligibleOrders, unit: "count", basis: "Orders in the old box that fit the new one", sourceOrderIds: f.eligibleOrderIds },
-    { key: "excluded_orders", label: "Multi-unit orders excluded", value: f.excluded.length, unit: "count", basis: "Orders that don't fit the new box", sourceOrderIds: excludedIds },
+    { key: "excluded_orders", label: "Orders excluded from the replay", value: f.excluded.length, unit: "count", basis: "Orders that don't fit the new box", sourceOrderIds: excludedIds },
     { key: "box_cost_from", label: `${f.fromBox.boxCode} packaging cost`, value: f.fromBox.costInr, unit: "inr", basis: "Box table, not computed from orders", sourceOrderIds: [] },
     { key: "box_cost_to", label: `${f.toBox.boxCode} packaging cost`, value: f.toBox.costInr, unit: "inr", basis: "Box table, not computed from orders", sourceOrderIds: [] },
     { key: "target_min_savings_per_order", label: "Success target: minimum savings per settled order", value: f.target.minSavingsPerOrder, unit: "inr", basis: target, sourceOrderIds: f.eligibleOrderIds },

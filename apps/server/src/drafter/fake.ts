@@ -26,10 +26,13 @@ export class FakeDrafter implements Drafter {
     const target = fig("target_min_savings_per_order");
     const eligible = fig("eligible_orders");
     const top = e.drivers.slice(0, 2).map((d) => d.label.toLowerCase());
+    const change = ppoCur.value < ppoBase.value ? "fell" : "went";
+    const moreOrders = e.periods.current.settledOrders > e.periods.baseline.settledOrders;
+    const drags = top.length ? ` The biggest drag${top.length > 1 ? "s were" : " was"} ${top.join(" and ")}.` : "";
 
     const draft: TicketDraft = {
       title: `Trial ${e.forecast.toBox} box for single-unit ${e.sku.sku} orders`,
-      problem: `Profit per order fell from ${inr(ppoBase.value)} in ${e.periods.baseline.label} to ${inr(ppoCur.value)} in ${e.periods.current.label}, even though orders went up. The biggest drags were ${top.join(" and ")}. Shipping is billed at the 1 kg slab because the ${e.forecast.fromBox} box is oversized.`,
+      problem: `Profit per order ${change} from ${inr(ppoBase.value)} in ${e.periods.baseline.label} to ${inr(ppoCur.value)} in ${e.periods.current.label}${change === "fell" && moreOrders ? ", even though orders went up" : ""}.${drags} The ${e.forecast.fromBox} box can push a parcel into a higher shipping slab.`,
       proposal: `Ship single-unit orders in the ${e.forecast.toBox} box with a molded pulp insert for two weeks. Keep multi-unit orders in ${e.forecast.fromBox}. Compare settled trial orders against the replay of ${eligible.value} eligible orders.`,
       expected_impact: `The forecast projects ${inr(save.value)} saved per order, of which ${inr(ship.value)} is shipping. The trial succeeds at ${inr(target.value)} or more per settled order.`,
       risks: [

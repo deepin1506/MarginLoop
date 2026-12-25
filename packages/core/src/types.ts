@@ -61,7 +61,7 @@ export interface Seller {
   sellerId: string;
   name: string;
   city: string;
-  synthetic: true;
+  synthetic: boolean; // true for the demo seller, false for an uploaded sheet
   note: string;
 }
 

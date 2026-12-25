@@ -10,6 +10,8 @@ export function loadSystemInstruction(promptsDir: string): string {
   return existsSync(p) ? readFileSync(p, "utf8").trim() : FALLBACK_SYSTEM;
 }
 
+export const loadPrompt = (promptsDir: string, file: string): string => readFileSync(join(promptsDir, file), "utf8").trim();
+
 export function buildUserPrompt(e: EvidencePack, feedback?: string[]): string {
   const payload = {
     task: "Draft a trial proposal ticket for moving eligible single-unit orders to the smaller box.",

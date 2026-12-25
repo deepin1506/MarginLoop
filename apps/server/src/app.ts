@@ -1,13 +1,17 @@
 import { existsSync } from "node:fs";
 import fastifyStatic from "@fastify/static";
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { COMPONENTS, DataError, DIMENSIONS, sourceOrders, type ComponentKey, type DimensionKey } from "@marginloop/core";
 import { registerAuth, type AuthOptions } from "./auth";
 import type { Drafter } from "./drafter/types";
 import type { Engine } from "./engine";
 import { registerMcp, type McpHttpOptions } from "./mcp/http";
 import type { Store } from "./store/types";
-import { HttpError, Workflow } from "./workflow";
+import { NameMapper, type SheetMapper } from "./upload/mapper";
+import { registerUploads } from "./upload/routes";
+import { Uploads, type Dataset } from "./upload/uploads";
+import { HttpError } from "./http-error";
+import { Workflow } from "./workflow";
 
 export interface AppDeps {
   engine: Engine;
@@ -16,6 +20,7 @@ export interface AppDeps {
   webDist?: string;
   mcp?: McpHttpOptions;
   auth?: AuthOptions;
+  mapper?: SheetMapper; // suggests columns for uploaded sheets. By name when unset
   logger?: boolean;
   now?: () => Date;
 }
@@ -24,12 +29,23 @@ const COMPONENT_KEYS = COMPONENTS.map((c) => c.key) as string[];
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: deps.logger ?? false });
-  const wf = new Workflow(deps.engine, deps.store, deps.drafter, deps.now);
   const { engine } = deps;
+  const uploads = new Uploads(engine, deps.drafter, deps.mapper ?? new NameMapper(), deps.now);
+  const demo: Dataset = { id: "demo", engine, workflow: new Workflow(engine, deps.store, deps.drafter, deps.now), told: [], notes: [], files: [] };
+
+  /** The demo seller, or the upload named in the request. In a header, so the ID stays out of URLs and logs. */
+  const dataset = (req: FastifyRequest): Dataset => {
+    const id = req.headers["x-dataset-id"];
+    if (id === undefined || id === demo.id) return demo;
+    const found = typeof id === "string" ? uploads.get(id) : undefined;
+    if (!found) throw new HttpError(410, "That upload is no longer available. Upload your sheets again.");
+    return found;
+  };
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof HttpError) return reply.status(err.status).send({ error: err.message, details: err.details });
     if (err instanceof DataError) return reply.status(422).send({ error: err.message, details: err.issues });
+    if ((err as { code?: string }).code === "FST_ERR_CTP_BODY_TOO_LARGE") return reply.status(413).send({ error: "That file is over 5 MB. Export one month at a time." });
     const status = (err as { statusCode?: number }).statusCode ?? 500;
     if (status >= 500) app.log.error(err);
     return reply.status(status).send({ error: status >= 500 ? "Internal error" : (err as Error).message });
@@ -41,16 +57,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get("/api/health", async () => ({
     ok: true,
     store: deps.store.kind,
-    drafter: wf.drafterInfo,
+    drafter: demo.workflow.drafterInfo,
     seller: engine.ds.seller.name,
   }));
 
+  app.get("/api/dataset", async (req) => {
+    const { id, told, notes, files } = dataset(req);
+    return { kind: id === demo.id ? "demo" : "upload", told, notes, files };
+  });
+  registerUploads(app, uploads, engine.ds.boxes);
+
   // 1. Analyze the margin drop.
-  app.get("/api/analysis", async () => engine.analysis);
+  app.get("/api/analysis", async (req) => dataset(req).engine.analysis);
 
   app.get<{ Querystring: { component?: string; period?: string; dimension?: string; segment?: string } }>(
     "/api/analysis/orders",
     async (req) => {
+      const { engine } = dataset(req);
       const { component = "returns", period, dimension, segment } = req.query;
       if (!COMPONENT_KEYS.includes(component)) throw new HttpError(400, `Unknown component ${component}`);
       let rows = sourceOrders(engine.base, engine.cur, component as ComponentKey);
@@ -68,27 +91,32 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   );
 
   // 2. Forecast the smaller-box trial.
-  app.get("/api/forecast", async () => engine.forecast);
+  app.get("/api/forecast", async (req) => dataset(req).engine.forecast);
 
   // 3. Draft, preview and approve a ticket.
-  app.post("/api/proposals", async (_req, reply) => reply.status(201).send(await wf.createProposal()));
-  app.get<{ Params: { id: string } }>("/api/proposals/:id", async (req) => wf.getProposal(req.params.id));
+  app.post("/api/proposals", async (req, reply) => reply.status(201).send(await dataset(req).workflow.createProposal()));
+  app.get<{ Params: { id: string } }>("/api/proposals/:id", async (req) => dataset(req).workflow.getProposal(req.params.id));
   app.post<{ Params: { id: string }; Body: { draftHash?: string; approvedBy?: string } }>(
     "/api/proposals/:id/approve",
     async (req, reply) => {
-      const res = await wf.approve(req.params.id, req.body ?? {});
+      const res = await dataset(req).workflow.approve(req.params.id, req.body ?? {});
       return reply.status(res.created ? 201 : 200).send(res);
     },
   );
   app.post<{ Params: { id: string }; Body: { reason?: string } }>("/api/proposals/:id/reject", async (req) =>
-    wf.reject(req.params.id, req.body?.reason),
+    dataset(req).workflow.reject(req.params.id, req.body?.reason),
   );
 
-  app.get("/api/tickets", async () => ({ tickets: await deps.store.listTickets() }));
-  app.get<{ Params: { id: string } }>("/api/tickets/:id", async (req) => wf.getTicket(req.params.id));
+  app.get("/api/tickets", async (req) => ({ tickets: await dataset(req).workflow.listTickets() }));
+  app.get<{ Params: { id: string } }>("/api/tickets/:id", async (req) => dataset(req).workflow.getTicket(req.params.id));
 
   // 4. Verify the trial against the later settlement.
-  app.post<{ Params: { id: string } }>("/api/tickets/:id/verify", async (req) => wf.verifyTicket(req.params.id));
+  app.post<{ Params: { id: string } }>("/api/tickets/:id/verify", async (req) => {
+    const d = dataset(req);
+    // An upload has no later sheet yet, and must never be checked against the demo's trial.
+    if (d.id !== demo.id) throw new HttpError(409, "Verify isn't available for uploaded sheets yet.");
+    return d.workflow.verifyTicket(req.params.id);
+  });
 
   // The same calculations for other agents, over MCP.
   registerMcp(app, engine, deps.mcp);
