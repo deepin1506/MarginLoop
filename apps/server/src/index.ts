@@ -31,7 +31,7 @@ const app = await buildApp({
   store: await makeStore(cfg),
   drafter: makeDrafter(cfg),
   webDist: cfg.webDist,
-  mcpAllowedHosts: cfg.mcpAllowedHosts,
+  mcp: cfg.mcp,
   logger: true,
 });
 await app.listen({ port: cfg.port, host: cfg.host });

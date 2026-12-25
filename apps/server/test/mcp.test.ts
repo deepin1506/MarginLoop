@@ -1,5 +1,6 @@
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
@@ -9,6 +10,7 @@ import { buildApp } from "../src/app";
 import { ClaimBook, coreFigures, type Claim, type ClaimCheck } from "../src/claims";
 import { FakeDrafter } from "../src/drafter/fake";
 import { Engine } from "../src/engine";
+import type { McpHttpOptions } from "../src/mcp/http";
 import { MemoryStore } from "../src/store/memory";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
@@ -125,12 +127,25 @@ describe.each(["legacy", "auto"] as const)("MCP server, %s protocol", (mode) => 
   }, 20_000);
 });
 
-describe("/mcp host check", () => {
-  const post = (port: number, headers: Record<string, string>) =>
+describe("who can reach /mcp", () => {
+  const KEY = "test-key-".padEnd(40, "x");
+  const lan = Object.values(networkInterfaces()).flat().find((a) => a?.family === "IPv4" && !a.internal)?.address;
+
+  async function withServer(mcp: McpHttpOptions | undefined, host: string, run: (port: number) => Promise<void>) {
+    const app = await buildApp({ engine, store: new MemoryStore(), drafter: new FakeDrafter(), mcp });
+    await app.listen({ port: 0, host });
+    try {
+      await run((app.server.address() as AddressInfo).port);
+    } finally {
+      await app.close();
+    }
+  }
+
+  const post = (port: number, headers: Record<string, string>, address = "127.0.0.1") =>
     new Promise<number>((resolve, reject) => {
       const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
       const req = request(
-        { port, host: "127.0.0.1", path: "/mcp", method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers } },
+        { port, host: address, path: "/mcp", method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers } },
         (res) => {
           res.resume();
           resolve(res.statusCode!);
@@ -140,22 +155,44 @@ describe("/mcp host check", () => {
       req.end(body);
     });
 
-  it("refuses unknown hosts and origins until they are allowed", async () => {
-    const start = async (mcpAllowedHosts?: string[]) => {
-      const app = await buildApp({ engine, store: new MemoryStore(), drafter: new FakeDrafter(), mcpAllowedHosts });
-      await app.listen({ port: 0, host: "127.0.0.1" });
-      return { app, port: (app.server.address() as AddressInfo).port };
-    };
-    const closed = await start();
-    const open = await start(["marginloop.example"]);
-    try {
-      expect(await post(closed.port, { host: "localhost" })).toBe(200);
-      expect(await post(closed.port, { host: "marginloop.example" })).toBe(403);
-      expect(await post(closed.port, { host: "localhost", origin: "https://evil.example" })).toBe(403);
-      expect(await post(open.port, { host: "marginloop.example" })).toBe(200);
-    } finally {
-      await closed.app.close();
-      await open.app.close();
-    }
+  it("without a key, refuses other hosts and origins", () =>
+    withServer(undefined, "127.0.0.1", async (port) => {
+      expect(await post(port, { host: "localhost" })).toBe(200);
+      expect(await post(port, { host: "marginloop.example" })).toBe(403);
+      expect(await post(port, { host: "localhost", origin: "https://evil.example" })).toBe(403);
+    }));
+
+  it.skipIf(!lan)("without a key, refuses another address even if it claims to be localhost", () =>
+    withServer(undefined, "0.0.0.0", async (port) => {
+      expect(await post(port, { host: "localhost" })).toBe(200);
+      expect(await post(port, { host: "localhost" }, lan)).toBe(403);
+    }));
+
+  it("with a key, refuses every caller that doesn't send it", () =>
+    withServer({ apiKey: KEY, allowedHosts: ["marginloop.example"] }, "127.0.0.1", async (port) => {
+      const host = "marginloop.example";
+      expect(await post(port, { host })).toBe(401);
+      expect(await post(port, { host: "localhost" })).toBe(401);
+      expect(await post(port, { host, authorization: `Bearer ${KEY}x` })).toBe(401);
+      expect(await post(port, { host, authorization: KEY })).toBe(401);
+      expect(await post(port, { host, authorization: `Bearer ${KEY}` })).toBe(200);
+      expect(await post(port, { host: "other.example", authorization: `Bearer ${KEY}` })).toBe(403);
+    }));
+
+  it("lets an MCP client that sends the key use the tools", () =>
+    withServer({ apiKey: KEY }, "127.0.0.1", async (port) => {
+      const url = new URL(`http://127.0.0.1:${port}/mcp`);
+      const client = new Client({ name: "test", version: "1.0.0" }, { versionNegotiation: { mode: "auto" } });
+      await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { authorization: `Bearer ${KEY}` } } }));
+      await exercise(client);
+      await client.close();
+      const stranger = new Client({ name: "test", version: "1.0.0" });
+      await expect(stranger.connect(new StreamableHTTPClientTransport(url))).rejects.toThrow();
+    }));
+
+  it("won't start when it is open to other hosts without a proper key", async () => {
+    const start = (mcp: McpHttpOptions) => buildApp({ engine, store: new MemoryStore(), drafter: new FakeDrafter(), mcp });
+    await expect(start({ allowedHosts: ["marginloop.example"] })).rejects.toThrow(/MCP_API_KEY/);
+    await expect(start({ apiKey: "short" })).rejects.toThrow(/at least 32/);
   });
 });

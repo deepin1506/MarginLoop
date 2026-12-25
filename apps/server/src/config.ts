@@ -14,7 +14,7 @@ export interface Config {
   drafter: "auto" | "gemini" | "fake";
   geminiApiKey?: string;
   geminiModel: string;
-  mcpAllowedHosts: string[];
+  mcp: { allowedHosts: string[]; apiKey?: string };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -33,7 +33,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     // On Cloud Run, inject with: --set-secrets GEMINI_API_KEY=gemini-api-key:latest (Secret Manager).
     geminiApiKey: env.GEMINI_API_KEY || undefined,
     geminiModel: env.GEMINI_MODEL ?? "gemini-3.6-flash",
-    // Hostnames that may call /mcp besides localhost, e.g. the Cloud Run hostname. Comma-separated.
-    mcpAllowedHosts: (env.MCP_ALLOWED_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),
+    mcp: {
+      // Hostnames that may call /mcp besides localhost, e.g. the Cloud Run hostname. Comma-separated.
+      allowedHosts: (env.MCP_ALLOWED_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),
+      // Required once other hostnames are allowed. From Secret Manager on Cloud Run.
+      apiKey: env.MCP_API_KEY?.trim() || undefined,
+    },
   };
 }

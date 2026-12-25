@@ -35,7 +35,7 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 47 automated checks (core math, API workflow, MCP tools, Gemini test double) |
+| `npm test` | 51 automated checks (core math, API workflow, MCP tools, Gemini test double) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run demo:reset` | Delete local tickets/proposals (`.data/store.json`) for a fresh demo |
@@ -101,7 +101,21 @@ Any AI app that speaks [MCP](https://modelcontextprotocol.io) can use MarginLoop
 
 **Claude Code:** [`.mcp.json`](.mcp.json) registers the server for this folder. Run `npm install`, open a new session here and approve `marginloop` when asked. Then try: *"Use marginloop to explain why profit per order fell."*
 
-**Over HTTP:** `npm start` also serves the tools at `http://localhost:8080/mcp`. Only localhost is accepted until you list other hostnames in `MCP_ALLOWED_HOSTS`. That check is not a login.
+**Over HTTP:** `npm start` also serves the tools at `http://localhost:8080/mcp`.
+
+| Setting | Who can call `/mcp` |
+|---|---|
+| Nothing set | Only programs on this computer |
+| `MCP_API_KEY` | Only callers that send `Authorization: Bearer <key>`, this computer included |
+| `MCP_API_KEY` + `MCP_ALLOWED_HOSTS` | The same, and the service also answers on those hostnames. Needed on Cloud Run |
+
+The server won't start with `MCP_ALLOWED_HOSTS` but no key. To connect Claude Code to a deployed copy:
+
+```bash
+claude mcp add --transport http marginloop-live https://<service-url>/mcp --header "Authorization: Bearer <key>"
+```
+
+The key only covers `/mcp`. The web app's own API has no sign-in yet.
 
 ### Numbers with receipts
 
@@ -154,7 +168,7 @@ The automated checks never call Gemini. They use `FakeDrafter` and a stubbed SDK
 | POST | `/api/proposals/:id/reject` | |
 | GET | `/api/tickets`, `/api/tickets/:id` | |
 | POST | `/api/tickets/:id/verify` | Loads the later settlement, stores the verdict on the ticket |
-| POST | `/mcp` | The MCP tools above, for other agents |
+| POST | `/mcp` | The MCP tools above, for other agents. Needs the key when `MCP_API_KEY` is set |
 
 ## Layout
 
@@ -190,7 +204,7 @@ Before that's done:
 - [ ] Grant the Cloud Run service account `roles/datastore.user` and `roles/secretmanager.secretAccessor`.
 - [ ] Test `FirestoreStore` against the Firestore emulator or a real database. Idempotency there relies on `DocumentReference.create()` failing with `ALREADY_EXISTS`. It's written but only the in-memory store has been exercised.
 - [ ] Make one live Gemini call with a real key and confirm the model ID. Then refine the prompt in AI Studio.
-- [ ] **Add authentication.** Approve, reject, verify and `/mcp` are open endpoints. Put the service behind IAP or add seller sign-in before sharing a public URL.
-- [ ] To let other agents call `/mcp` there, set `MCP_ALLOWED_HOSTS` to the service's hostname. Until then it answers `403`.
+- [ ] **Add authentication.** `/mcp` has a key, but approve, reject and verify are open endpoints. Put the service behind IAP or add seller sign-in before sharing a public URL.
+- [ ] To let other agents call `/mcp` there, store a key as the `mcp-api-key` secret, then add `MCP_API_KEY=mcp-api-key:latest` to `--set-secrets` and the service's hostname as `MCP_ALLOWED_HOSTS`. Until then it answers `403`.
 - [ ] The fixtures are baked into the image and the verify step reads them from disk. Real use needs CSV upload and a settlement-import flow.
 - [ ] The "internal ticket" is a Firestore document. Connect it to a real tracker if one is needed.

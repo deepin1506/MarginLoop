@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { COMPONENTS, DataError, DIMENSIONS, sourceOrders, type ComponentKey, type DimensionKey } from "@marginloop/core";
 import type { Drafter } from "./drafter/types";
 import type { Engine } from "./engine";
-import { registerMcp } from "./mcp/http";
+import { registerMcp, type McpHttpOptions } from "./mcp/http";
 import type { Store } from "./store/types";
 import { HttpError, Workflow } from "./workflow";
 
@@ -13,7 +13,7 @@ export interface AppDeps {
   store: Store;
   drafter: Drafter;
   webDist?: string;
-  mcpAllowedHosts?: string[];
+  mcp?: McpHttpOptions;
   logger?: boolean;
   now?: () => Date;
 }
@@ -86,7 +86,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<{ Params: { id: string } }>("/api/tickets/:id/verify", async (req) => wf.verifyTicket(req.params.id));
 
   // The same calculations for other agents, over MCP.
-  registerMcp(app, engine, deps.mcpAllowedHosts);
+  registerMcp(app, engine, deps.mcp);
 
   if (deps.webDist && existsSync(deps.webDist)) {
     await app.register(fastifyStatic, { root: deps.webDist, wildcard: false });
