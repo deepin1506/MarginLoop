@@ -241,9 +241,9 @@ prompts/              Ticket system instruction (AI Studio-editable)
 Dockerfile            Single Cloud Run image
 ```
 
-## Deploying to Cloud Run: what remains
+## Running on Cloud Run
 
-The database and the app's identity exist, and the ticket code has been tested against that database. The image is **not built or deployed yet**. The Dockerfile's steps were run by hand in a clean folder on 25 December 2026 (Node 26, in-memory store), and the result served the app and refused to start without a passcode.
+The app has been running on Cloud Run in Mumbai since 25 December 2026, behind a passcode. Without the passcode, every data route tried answered `401` and `/mcp` answered `403`.
 
 Done once per project (replace `PROJECT_ID`):
 
@@ -301,14 +301,14 @@ Before deploying, create a **spend cap** for Cloud Run under Billing → Budgets
 
 Keep the Gemini key in a **separate project with no billing**. A key in a project on the paid tier is charged per call.
 
-Before that's done:
+What's done and what remains:
 
-- [ ] Build the real image. `gcloud run deploy --source` does this in Google Cloud, so Docker isn't needed here.
+- [x] Build the real image. `gcloud run deploy --source` does this in Google Cloud, so Docker isn't needed here.
 - [x] Give the app its own identity, which can use only the database and the two secrets (`deploy/save-secret.sh` grants those).
 - [x] Test the Firestore store against the real database. On 25 December 2026, 12 approvals of one draft at the same moment created one ticket, a restarted app returned that same ticket, and Verify saved its result. The test data was removed.
 - [x] Make one live Gemini call with a real key. `gemini-helium` wrote a ticket that passed the checks on its first try, in 63 seconds.
 - [x] Add sign-in for the web app (`APP_PASSCODE`). `--allow-unauthenticated` only means that anyone can reach the sign-in screen. Real sellers would need their own accounts.
 - [ ] To let other agents call `/mcp` there, store a key as the `mcp-api-key` secret, then add `MCP_API_KEY=mcp-api-key:latest` to `--set-secrets` and the service's hostname as `MCP_ALLOWED_HOSTS`. Until then it answers `403`.
-- [ ] Uploads live in one server's memory, so deploy with `--max-instances 1` or they'll vanish between requests.
+- [ ] Uploads live in one server's memory, so they're forgotten when the app sleeps or restarts. Keep `--max-instances 1`, or they'll vanish between requests.
 - [ ] Verify an uploaded trial against a later sheet. Today only the demo seller has one.
 - [ ] The "internal ticket" is a Firestore document. Connect it to a real tracker if one is needed.
