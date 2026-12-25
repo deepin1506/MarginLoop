@@ -241,7 +241,7 @@ Dockerfile            Single Cloud Run image
 
 ## Deploying to Cloud Run: what remains
 
-The image and config are written, but **not built or deployed**. This machine has neither Docker nor `gcloud`. Intended steps:
+The image and config are written, but **not built as an image or deployed**. The Dockerfile's steps were run by hand in a clean folder on 25 December 2026 (Node 26, in-memory store), and the result served the app and refused to start without a passcode. Intended steps:
 
 ```bash
 gcloud firestore databases create --location=asia-south1
@@ -256,16 +256,16 @@ openssl rand -base64 18 | tr -d '\n' | gcloud secrets create app-passcode --data
 ```
 
 ```bash
-gcloud run deploy marginloop --source . --region asia-south1 --max-instances 1 --set-env-vars STORE=firestore,GEMINI_MODEL=<model> --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest
+gcloud run deploy marginloop --source . --region asia-south1 --max-instances 1 --allow-unauthenticated --set-env-vars STORE=firestore --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest
 ```
 
 Before that's done:
 
-- [ ] Build the Docker image and smoke-test it (`docker build . && docker run -p 8080:8080 -e STORE=memory …`).
+- [ ] Build the real image. `gcloud run deploy --source` does this in Google Cloud, so Docker isn't needed here.
 - [ ] Grant the Cloud Run service account `roles/datastore.user` and `roles/secretmanager.secretAccessor`.
 - [ ] Test `FirestoreStore` against the Firestore emulator or a real database. Idempotency there relies on `DocumentReference.create()` failing with `ALREADY_EXISTS`. It's written but only the in-memory store has been exercised.
-- [ ] Make one live Gemini call with a real key and confirm the model ID. Then refine the prompt in AI Studio.
-- [x] Add sign-in for the web app (`APP_PASSCODE`). Real sellers would need their own accounts.
+- [x] Make one live Gemini call with a real key. `gemini-helium` wrote a ticket that passed the checks on its first try, in 63 seconds.
+- [x] Add sign-in for the web app (`APP_PASSCODE`). `--allow-unauthenticated` only means that anyone can reach the sign-in screen. Real sellers would need their own accounts.
 - [ ] To let other agents call `/mcp` there, store a key as the `mcp-api-key` secret, then add `MCP_API_KEY=mcp-api-key:latest` to `--set-secrets` and the service's hostname as `MCP_ALLOWED_HOSTS`. Until then it answers `403`.
 - [ ] Uploads live in one server's memory, so deploy with `--max-instances 1` or they'll vanish between requests.
 - [ ] Verify an uploaded trial against a later sheet. Today only the demo seller has one.
