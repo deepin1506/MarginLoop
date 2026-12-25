@@ -62,6 +62,7 @@ export interface Ticket {
   draft: TicketDraft;
   evidenceOrderIds: string[];
   target: Proposal["target"];
+  verification?: { verifiedAt: string; verdictReason: string };
 }
 
 export interface ApproveResult {

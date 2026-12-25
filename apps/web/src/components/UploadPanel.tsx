@@ -2,8 +2,9 @@
 // Nothing is calculated until the seller presses "Looks right".
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError } from "../api";
+import { api, ApiError, messageOf } from "../api";
 import { count } from "../format";
+import { BusyButton, RowBones, Spinner } from "./loading";
 
 interface Tab {
   name: string;
@@ -48,6 +49,8 @@ interface Inspection {
 interface Problem {
   message: string;
   details: string[];
+  /** Shown as a "Try again" button. */
+  retry?: () => void;
 }
 
 const MEANINGS: Record<Exclude<ValueField, "box_code">, [string, string][]> = {
@@ -59,8 +62,9 @@ const VALUE_FIELDS: ValueField[] = ["zone", "status", "return_condition", "box_c
 const MISSING_CHOICE = { required: "Choose a column", ask: "Not in my sheet", zero: "Not in my sheet (₹0)", single: "Only one product" };
 const MAX_BYTES = 5 * 1024 * 1024;
 
-const toProblem = (e: unknown): Problem => ({
-  message: e instanceof ApiError ? e.message : "Can't reach MarginLoop. Check your connection and try again.",
+const toProblem = (e: unknown, retry?: () => void): Problem => ({
+  retry,
+  message: messageOf(e),
   details: e instanceof ApiError && Array.isArray(e.details) ? e.details.map(String) : [],
 });
 const refOf = (s: Slot) => ({ fileId: s.file.fileId, tab: s.tab });
@@ -78,6 +82,7 @@ export function UploadPanel({ onDone, onCancel }: { onDone: (datasetId: string) 
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
+  const [tries, setTries] = useState({ options: 0, suggest: 0, inspect: 0 });
   const heading = useRef<HTMLHeadingElement>(null);
   const problemBox = useRef<HTMLDivElement>(null);
 
@@ -88,8 +93,25 @@ export function UploadPanel({ onDone, onCancel }: { onDone: (datasetId: string) 
 
   useEffect(() => {
     heading.current?.focus();
-    api.get<Options>("/api/uploads/options").then(setOptions, (e) => setProblem(toProblem(e)));
   }, []);
+  const retry = (step: keyof typeof tries) => () => {
+    setProblem(null);
+    setTries((t) => ({ ...t, [step]: t[step] + 1 }));
+  };
+  useEffect(() => {
+    const stop = new AbortController();
+    api.get<Options>("/api/uploads/options", stop.signal).then(setOptions, (e) => !stop.signal.aborted && setProblem(toProblem(e, retry("options"))));
+    return () => stop.abort();
+  }, [tries.options]);
+
+  // Nothing here is saved until "Looks right", so the browser asks before a refresh throws it away.
+  const started = first !== null || second !== null;
+  useEffect(() => {
+    if (!started) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [started]);
   useEffect(() => {
     if (problem) problemBox.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [problem]);
@@ -109,20 +131,24 @@ export function UploadPanel({ onDone, onCancel }: { onDone: (datasetId: string) 
         setSuggestion(s);
         setMapping(s.mapping);
       },
-      (e) => !stale && setProblem(toProblem(e)),
+      (e) => !stale && setProblem(toProblem(e, retry("suggest"))),
     );
     return () => void (stale = true);
-  }, [firstKey]);
+  }, [firstKey, tries.suggest]);
 
   useEffect(() => {
     if (!first || !second || !mapping) return;
     let stale = false;
     api.post<Inspection>("/api/uploads/inspect", { sheets: [refOf(first), refOf(second)], mapping, sku: chosenSku }).then(
-      (i) => !stale && setInspection(i),
-      (e) => !stale && setProblem(toProblem(e)),
+      (i) => {
+        if (stale) return;
+        setInspection(i);
+        setProblem(null); // the seller has fixed whatever it was about
+      },
+      (e) => !stale && setProblem(toProblem(e, retry("inspect"))),
     );
     return () => void (stale = true);
-  }, [firstKey, secondKey, mapping, chosenSku]);
+  }, [firstKey, secondKey, mapping, chosenSku, tries.inspect]);
 
   const setSlot = (i: 0 | 1, slot: Slot | null) => setSlots((s) => (i === 0 ? [slot, s[1]] : [s[0], slot]));
 
@@ -223,7 +249,7 @@ export function UploadPanel({ onDone, onCancel }: { onDone: (datasetId: string) 
                     e.target.value = ""; // lets the same file be chosen again after fixing it
                   }}
                 />
-                <span>{busy === `file${i}` ? "Reading…" : slot ? "Choose a different file" : "Choose an Excel or CSV file"}</span>
+                <span>{busy === `file${i}` ? <><Spinner /> Reading…</> : slot ? "Choose a different file" : "Choose an Excel or CSV file"}</span>
               </label>
               {i === 1 && !slot && first && first.file.tabs.length > 1 && (
                 <button className="link" onClick={() => setSlot(1, { file: first.file, tab: first.file.tabs.find((t) => t.name !== first.tab)!.name })}>
@@ -249,7 +275,12 @@ export function UploadPanel({ onDone, onCancel }: { onDone: (datasetId: string) 
         })}
       </div>
 
-      {first && !suggestion && !problem && <p className="muted" role="status">Matching your columns. This can take up to 45 seconds…</p>}
+      {first && !suggestion && !problem && (
+        <>
+          <p className="muted waiting" role="status"><Spinner /> Matching your columns. This can take up to 45 seconds…</p>
+          <RowBones rows={6} />
+        </>
+      )}
 
       {first && suggestion && mapping && options && (
         <>
@@ -290,6 +321,10 @@ export function UploadPanel({ onDone, onCancel }: { onDone: (datasetId: string) 
           </div>
           {!second && <p className="badge warn">Add another month to continue. MarginLoop explains what changed between two months.</p>}
         </>
+      )}
+
+      {first && second && mapping && !inspection && !problem && (
+        <p className="muted waiting" role="status"><Spinner /> Reading both months…</p>
       )}
 
       {first && second && mapping && options && inspection && (
@@ -378,14 +413,15 @@ export function UploadPanel({ onDone, onCancel }: { onDone: (datasetId: string) 
         <div className="badge bad" role="alert" ref={problemBox}>
           <b>{problem.message}</b>
           {problem.details.length > 0 && <ul>{problem.details.map((d) => <li key={d}>{d}</li>)}</ul>}
+          {problem.retry && <> <button className="link" onClick={problem.retry}>Try again</button></>}
         </div>
       )}
 
       {first && second && mapping && inspection && (
         <div className="actions">
-          <button className="primary" onClick={calculate} disabled={!!busy || todo.length > 0}>
-            {busy === "calculate" ? "Calculating…" : "Looks right"}
-          </button>
+          <BusyButton className="primary" onClick={calculate} busy={busy === "calculate"} busyLabel="Calculating…" disabled={!!busy || todo.length > 0}>
+            Looks right
+          </BusyButton>
           {todo.length > 0 && <span className="muted small">Still needed: {todo.join(", ")}.</span>}
         </div>
       )}

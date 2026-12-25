@@ -3,6 +3,7 @@ import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { COMPONENTS, DataError, DIMENSIONS, sourceOrders, type ComponentKey, type DimensionKey } from "@marginloop/core";
 import { registerAuth, type AuthOptions } from "./auth";
+import { DraftJobs, MAX_WAIT_MS } from "./draft-jobs";
 import type { Drafter } from "./drafter/types";
 import type { Engine } from "./engine";
 import { registerMcp, type McpHttpOptions } from "./mcp/http";
@@ -31,6 +32,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: deps.logger ?? false });
   const { engine } = deps;
   const uploads = new Uploads(engine, deps.drafter, deps.mapper ?? new NameMapper(), deps.now);
+  const drafts = new DraftJobs(undefined, (err) => app.log.error(err));
   const demo: Dataset = { id: "demo", engine, workflow: new Workflow(engine, deps.store, deps.drafter, deps.now), told: [], notes: [], files: [] };
 
   /** The demo seller, or the upload named in the request. In a header, so the ID stays out of URLs and logs. */
@@ -96,6 +98,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // 3. Draft, preview and approve a ticket.
   app.post<{ Body: { offline?: boolean } | null }>("/api/proposals", async (req, reply) =>
     reply.status(201).send(await dataset(req).workflow.createProposal({ offline: req.body?.offline === true })),
+  );
+  // The same draft for browsers, which can't hold one request open as long as Gemini may need.
+  app.post("/api/drafts", async (req, reply) => {
+    const d = dataset(req);
+    return reply.status(202).send(drafts.start(d.id, () => d.workflow.createProposal()));
+  });
+  app.get<{ Params: { id: string }; Querystring: { waitMs?: string } }>("/api/drafts/:id", async (req) =>
+    drafts.wait(dataset(req).id, req.params.id, Number(req.query.waitMs ?? MAX_WAIT_MS) || 0),
   );
   app.get<{ Params: { id: string } }>("/api/proposals/:id", async (req) => dataset(req).workflow.getProposal(req.params.id));
   app.post<{ Params: { id: string }; Body: { draftHash?: string; approvedBy?: string } }>(

@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { api, ApiError } from "../api";
+import { api, messageOf } from "../api";
 import { count, inr, inrSigned, pct } from "../format";
 import type { Ticket, TrialVerification } from "../types";
+import { BusyButton } from "./loading";
+import { useToast } from "./toast";
 import { DataTable, PageHead, Stat } from "./ui";
 
 const VERDICT = {
@@ -22,6 +24,8 @@ export function VerifySection({ ticket, onTicket }: { ticket: Ticket | null; onT
   const [error, setError] = useState<string | null>(null);
   const [limit, setLimit] = useState(10);
   const [pendingLimit, setPendingLimit] = useState(10);
+  const toast = useToast();
+  const checked = ticket?.verification; // from an earlier visit or before a refresh
 
   const verify = async () => {
     setBusy(true);
@@ -30,8 +34,9 @@ export function VerifySection({ ticket, onTicket }: { ticket: Ticket | null; onT
       const res = await api.post<{ ticket: Ticket; verification: TrialVerification }>(`/api/tickets/${ticket!.ticketId}/verify`);
       setV(res.verification);
       onTicket(res.ticket);
+      if (!checked) toast.show({ id: "verify", tone: "ok", text: "Trial checked. The result is saved with your ticket." });
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : String(e));
+      setError(messageOf(e));
     } finally {
       setBusy(false);
     }
@@ -48,10 +53,14 @@ export function VerifySection({ ticket, onTicket }: { ticket: Ticket | null; onT
           {ticket ? (
             <>
               <h2>{ticket.title}</h2>
-              <p className="muted">The target: {ticket.target.description}</p>
-              <button className="primary" onClick={verify} disabled={busy}>
-                {busy ? "Loading settlement…" : "Load December settlement & verify"}
-              </button>
+              <p className="muted">
+                {checked
+                  ? `Checked on ${new Date(checked.verifiedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}. ${checked.verdictReason}`
+                  : `The target: ${ticket.target.description}`}
+              </p>
+              <BusyButton className="primary" onClick={verify} busy={busy} busyLabel="Loading settlement…">
+                {checked ? "Show the full result" : "Load December settlement & verify"}
+              </BusyButton>
             </>
           ) : (
             <>

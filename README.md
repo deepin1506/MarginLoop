@@ -195,6 +195,8 @@ On the free tier, Gemini 4 often queues requests. On 25 December 2026, the first
 
 So the seller gets an offline draft at once, while Gemini writes its own version. When that passes the checks, a **Show Gemini's version** button appears. The text never changes by itself. Each version is a separate proposal with its own hash, so approving one never approves the other, and there's still one ticket per trial.
 
+Browsers can't wait that long on one request: Safari dropped a live draft after about 60 seconds, although Gemini finished it at 101. So Gemini's version is a job ([`draft-jobs.ts`](apps/server/src/draft-jobs.ts)). The page starts it, then keeps asking for it in requests of at most 20 seconds. A dropped connection or a refresh doesn't lose it, but a server restart does, and then the page offers to ask Gemini again.
+
 ### When Gemini fails
 
 | Problem | What happens |
@@ -223,6 +225,8 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | GET | `/api/dataset` | What the seller typed, and how the sheets were read |
 | POST | `/api/proposals` with `{"offline": true}` | A draft at once, without Gemini |
 | POST | `/api/proposals` | Draft + guardrails → `awaiting_approval` or `needs_revision` |
+| POST | `/api/drafts` | Starts the same draft as a job → `202` with a `draftId` |
+| GET | `/api/drafts/:id` | Waits up to 20 s → `writing`, `done` with the proposal, or `failed` with the reason |
 | POST | `/api/proposals/:id/approve` | `{ draftHash, approvedBy }` → `201` created / `200` existing |
 | POST | `/api/proposals/:id/reject` | |
 | GET | `/api/tickets`, `/api/tickets/:id` | |

@@ -3,8 +3,11 @@
 // evidence and the checks it passed, then let a human approve or reject.
 
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError } from "../api";
+import { api, ApiError, messageOf, savedDraft } from "../api";
 import { inr } from "../format";
+import { waitForDraft } from "../gemini-draft";
+import { BusyButton, RowBones, Spinner } from "./loading";
+import { useToast } from "./toast";
 import { PageHead } from "./ui";
 import type { AllowedFigure, ApproveResult, Health, Proposal, Ticket } from "../types";
 
@@ -16,7 +19,7 @@ interface Props {
 }
 
 /** Gemini's own version, written while the seller reads the offline draft. */
-type GeminiVersion = { state: "writing" } | { state: "ready"; proposal: Proposal } | { state: "failed"; why: string };
+type GeminiVersion = { state: "writing"; startedAt: number; reconnecting: boolean } | { state: "ready"; proposal: Proposal } | { state: "failed"; why: string };
 
 function toGeminiVersion(p: Proposal): GeminiVersion {
   if (p.status === "needs_revision") return { state: "failed", why: "Gemini's version didn't pass the checks, so it isn't shown. You can still use this draft." };
@@ -33,35 +36,87 @@ function fmtFigure(f: AllowedFigure): string {
 export function TicketSection({ health, ticket, onTicket, defaultApprover }: Props) {
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [approver, setApprover] = useState(defaultApprover);
   const [approvals, setApprovals] = useState<ApproveResult[]>([]);
   const [gemini, setGemini] = useState<GeminiVersion | null>(null);
-  const waitingFor = useRef(0); // goes up when an older Gemini answer no longer matters
+  const [restoring, setRestoring] = useState(() => savedDraft.get() !== null);
+  const waiting = useRef<AbortController | null>(null); // cancelled when an older Gemini answer no longer matters
+  const toast = useToast();
 
   const stopWaiting = () => {
-    waitingFor.current++;
+    waiting.current?.abort();
     setGemini(null);
   };
-  useEffect(() => () => void waitingFor.current++, []);
 
-  const askGemini = () => {
-    const id = ++waitingFor.current;
-    const settle = (v: GeminiVersion) => id === waitingFor.current && setGemini(v);
-    setGemini({ state: "writing" });
-    api.post<Proposal>("/api/proposals").then(
-      (p) => settle(toGeminiVersion(p)),
-      (e: Error) => settle({ state: "failed", why: `${e.message} You can still use this draft.` }),
-    );
-  };
-
-  const run = async <T,>(label: string, fn: () => Promise<T>) => {
-    setBusy(label);
-    setError(null);
+  /** Follows a draft Gemini is writing, or picks it up again after a refresh. */
+  const follow = async (proposalId: string, start: (signal: AbortSignal) => Promise<string>) => {
+    waiting.current?.abort();
+    const stop = (waiting.current = new AbortController());
+    const settle = (v: GeminiVersion) => {
+      if (stop.signal.aborted) return;
+      setGemini(v);
+      if (v.state === "writing" || location.hash === "#ticket") return;
+      // The seller is on another screen, so tell them there.
+      const action = { label: "Go to the ticket", run: () => void (location.hash = "ticket") };
+      toast.show(v.state === "ready" ? { id: "gemini", tone: "ok", text: "Gemini's version of your ticket is ready.", action } : { id: "gemini", tone: "warn", text: "Gemini's version didn't work out. The first draft is still there.", action });
+    };
+    settle({ state: "writing", startedAt: Date.now(), reconnecting: false });
     try {
-      return await fn();
+      const draftId = await start(stop.signal);
+      if (stop.signal.aborted) return;
+      savedDraft.set({ proposalId, draftId });
+      const p = await waitForDraft(draftId, stop.signal, ({ elapsedMs, reconnecting }) => {
+        if (stop.signal.aborted) return;
+        setGemini((g) => ({ state: "writing", reconnecting, startedAt: elapsedMs !== undefined ? Date.now() - elapsedMs : g?.state === "writing" ? g.startedAt : Date.now() }));
+      });
+      settle(toGeminiVersion(p));
     } catch (e) {
-      setError(e instanceof ApiError ? `${e.message}` : String(e));
+      if (!stop.signal.aborted) savedDraft.set({ proposalId });
+      settle({ state: "failed", why: `${messageOf(e)} You can still use this draft.` });
+    }
+  };
+  const askGemini = (proposalId: string) =>
+    follow(proposalId, async (signal) => (await api.post<{ draftId: string }>("/api/drafts", {}, signal)).draftId);
+
+  // After a refresh, or after signing in again, the draft comes back and so does the wait for Gemini.
+  useEffect(() => {
+    const saved = savedDraft.get();
+    if (!saved) return;
+    const stop = new AbortController();
+    const restore = async () => {
+      setRestoring(true);
+      try {
+        const p = await api.get<Proposal>(`/api/proposals/${saved.proposalId}`, stop.signal);
+        if (stop.signal.aborted) return;
+        if (p.status !== "awaiting_approval") return savedDraft.set(null);
+        setProposal(p);
+        if (saved.draftId) void follow(saved.proposalId, async () => saved.draftId!);
+      } catch (e) {
+        if (stop.signal.aborted) return;
+        if (e instanceof ApiError && e.passing) {
+          toast.show({ id: "restore", tone: "bad", text: `Your draft didn't load. ${e.message}`, action: { label: "Try again", run: () => void restore() } });
+        } else savedDraft.set(null); // it's gone, so start fresh
+      } finally {
+        if (!stop.signal.aborted) setRestoring(false);
+      }
+    };
+    void restore();
+    return () => {
+      stop.abort();
+      waiting.current?.abort();
+    };
+  }, []);
+  useEffect(() => () => waiting.current?.abort(), []);
+
+  const run = async (label: string, fn: () => Promise<void>, hint = "") => {
+    setBusy(label);
+    toast.dismiss("ticket");
+    try {
+      await fn();
+    } catch (e) {
+      // A message at the bottom, because the buttons can be far from the top of a long draft.
+      const again = e instanceof ApiError && e.passing;
+      toast.show({ id: "ticket", tone: "bad", text: `${messageOf(e)}${again ? hint : ""}`, action: again ? { label: "Try again", run: () => void run(label, fn, hint) } : undefined });
     } finally {
       setBusy(null);
     }
@@ -69,29 +124,39 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
 
   const draft = () =>
     run("draft", async () => {
+      const p = await api.post<Proposal>("/api/proposals", { offline: true });
       setApprovals([]);
       stopWaiting();
-      setProposal(await api.post<Proposal>("/api/proposals", { offline: true }));
-      if (health?.drafter.kind === "gemini") askGemini();
+      setProposal(p);
+      savedDraft.set({ proposalId: p.proposalId });
+      if (health?.drafter.kind === "gemini") void askGemini(p.proposalId);
     });
 
   const approve = () =>
-    run("approve", async () => {
-      const res = await api.post<ApproveResult>(`/api/proposals/${proposal!.proposalId}/approve`, {
-        draftHash: proposal!.draftHash,
-        approvedBy: approver.trim() || undefined,
-      });
-      setApprovals((a) => [...a, res]);
-      setProposal((p) => (p ? { ...p, status: "approved", ticketId: res.ticket.ticketId } : p));
-      stopWaiting();
-      onTicket(res.ticket);
-      window.scrollTo(0, 0); // the new ticket is at the top
-    });
+    run(
+      "approve",
+      async () => {
+        const res = await api.post<ApproveResult>(`/api/proposals/${proposal!.proposalId}/approve`, {
+          draftHash: proposal!.draftHash,
+          approvedBy: approver.trim() || undefined,
+        });
+        setApprovals((a) => [...a, res]);
+        setProposal((p) => (p ? { ...p, status: "approved", ticketId: res.ticket.ticketId } : p));
+        stopWaiting();
+        savedDraft.set(null);
+        onTicket(res.ticket);
+        toast.show({ id: "ticket", tone: res.created ? "ok" : "info", text: res.created ? `Ticket ${res.ticket.ticketId} created.` : `This trial already has ticket ${res.ticket.ticketId}, so no new one was made.` });
+        window.scrollTo(0, 0); // the new ticket is at the top
+      },
+      " Trying again is safe: it can't create a second ticket.",
+    );
 
   const reject = () =>
     run("reject", async () => {
       setProposal(await api.post<Proposal>(`/api/proposals/${proposal!.proposalId}/reject`, { reason: "Seller declined" }));
       stopWaiting();
+      savedDraft.set(null);
+      toast.show({ id: "ticket", tone: "info", text: "Draft rejected. No ticket was created." });
     });
 
   const drafterLabel = (d: { kind: string; model: string }) => (d.kind === "gemini" ? `Gemini · ${d.model}` : "Offline template");
@@ -109,7 +174,7 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
       </div>
       {proposal?.status === "approved" && (
         <div className="actions">
-          <button onClick={approve} disabled={!!busy}>Retry approval</button>
+          <BusyButton onClick={approve} busy={busy === "approve"} busyLabel="Checking…" disabled={!!busy}>Retry approval</BusyButton>
           <span className="muted small">Retrying returns the same ticket. It never creates a second one.</span>
         </div>
       )}
@@ -134,7 +199,13 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
 
       {ticketCard}
 
-      {!proposal && (
+      {!proposal && restoring && (
+        <section className="card">
+          <p className="muted waiting" role="status"><Spinner /> Bringing your draft back…</p>
+          <RowBones rows={6} />
+        </section>
+      )}
+      {!proposal && !restoring && (
         <section className="card empty">
           <h2>{ticket ? "Want to read another draft?" : "Nothing changes until you approve"}</h2>
           <p className="muted">
@@ -142,12 +213,11 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
               ? "This trial already has its ticket. Approving another draft returns the same one."
               : "The draft explains the problem, the smaller-box trial and its risks. You read it, then approve or reject it."}
           </p>
-          <button className={ticket ? undefined : "primary"} onClick={draft} disabled={!!busy}>
-            {busy === "draft" ? "Drafting…" : "Draft trial proposal"}
-          </button>
+          <BusyButton className={ticket ? undefined : "primary"} onClick={draft} busy={busy === "draft"} busyLabel="Drafting…" disabled={!!busy}>
+            Draft trial proposal
+          </BusyButton>
         </section>
       )}
-      {error && <p className="badge bad" role="alert">{error}</p>}
 
       {proposal && (
         <section className="card review">
@@ -161,15 +231,14 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
 
           {proposal.notice && <p className="badge warn">{proposal.notice}</p>}
 
-          {gemini?.state === "writing" && (
-            <p className="badge info" role="status">Gemini is writing its own version. This can take a minute or two. You can approve this draft now, or wait.</p>
-          )}
+          {gemini?.state === "writing" && <GeminiWriting startedAt={gemini.startedAt} reconnecting={gemini.reconnecting} />}
           {gemini?.state === "ready" && (
             <div className="badge ok gemini-ready" role="status">
               <span>Gemini's version is ready and passed the checks.</span>
               <button
                 onClick={() => {
                   setProposal(gemini.proposal);
+                  savedDraft.set({ proposalId: gemini.proposal.proposalId });
                   stopWaiting();
                 }}
                 disabled={!!busy}
@@ -178,7 +247,11 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
               </button>
             </div>
           )}
-          {gemini?.state === "failed" && <p className="badge warn" role="status">{gemini.why}</p>}
+          {gemini?.state === "failed" && (
+            <div className="badge warn" role="status">
+              {gemini.why} <button className="link" onClick={() => void askGemini(proposal.proposalId)} disabled={!!busy}>Ask Gemini again</button>
+            </div>
+          )}
 
           {proposal.status === "needs_revision" && (
             <div className="badge bad">
@@ -252,27 +325,52 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
               <label>
                 Approved by <input value={approver} placeholder="Your name" onChange={(e) => setApprover(e.target.value)} />
               </label>
-              <button className="primary" onClick={approve} disabled={!!busy}>
-                {busy === "approve" ? "Creating ticket…" : "Approve & create ticket"}
-              </button>
-              <button onClick={reject} disabled={!!busy}>Reject</button>
-              <button onClick={draft} disabled={!!busy || gemini?.state === "writing"}>Regenerate</button>
+              <BusyButton className="primary" onClick={approve} busy={busy === "approve"} busyLabel="Creating ticket…" disabled={!!busy}>
+                Approve & create ticket
+              </BusyButton>
+              <BusyButton onClick={reject} busy={busy === "reject"} busyLabel="Rejecting…" disabled={!!busy}>Reject</BusyButton>
+              <BusyButton onClick={draft} busy={busy === "draft"} busyLabel="Drafting…" disabled={!!busy || gemini?.state === "writing"}>Regenerate</BusyButton>
             </div>
           )}
           {proposal.status === "needs_revision" && (
             <div className="actions">
-              <button className="primary" onClick={draft} disabled={!!busy}>{busy === "draft" ? "Drafting…" : "Regenerate"}</button>
+              <BusyButton className="primary" onClick={draft} busy={busy === "draft"} busyLabel="Drafting…">Regenerate</BusyButton>
             </div>
           )}
           {proposal.status === "rejected" && (
             <div className="actions">
               <span className="muted">Rejected. No ticket was created.</span>
-              <button onClick={draft} disabled={!!busy}>Draft again</button>
+              <BusyButton onClick={draft} busy={busy === "draft"} busyLabel="Drafting…">Draft again</BusyButton>
             </div>
           )}
         </section>
       )}
 
     </>
+  );
+}
+
+/** The clock is only for looking at. Screen readers hear the sentence once. */
+function GeminiWriting({ startedAt, reconnecting }: { startedAt: number; reconnecting: boolean }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.round((now - startedAt) / 1000));
+  const slow = seconds >= 60;
+  return (
+    <div className="badge info gemini-writing">
+      <Spinner />
+      <p role="status">
+        {reconnecting
+          ? "The connection dropped. Gemini's version is still on its way, and we're reconnecting."
+          : slow
+            ? "Gemini is busy, so its version is taking longer than usual. It can take up to 3 minutes."
+            : "Gemini is writing its own version. This can take a minute or two."}{" "}
+        You can approve this draft now, or wait.
+      </p>
+      <span className="clock" aria-hidden>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span>
+    </div>
   );
 }

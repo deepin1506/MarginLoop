@@ -285,6 +285,35 @@ select, input { min-height: 40px; border: 1px solid var(--baseline); background:
 .told dt { color: var(--text-secondary); }
 .told dd { margin: 0; text-align: right; }
 
+/* Loading */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
+.spinner { flex: none; display: inline-block; width: 1em; height: 1em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -0.12em; }
+button .spinner, .file .spinner { margin-right: 8px; }
+.waiting, .waking { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.waiting { justify-content: flex-start; }
+.bone { display: block; border-radius: 6px; background: var(--grid); }
+.skeleton .bone + .bone, .row-bones .bone + .bone { margin-top: 12px; }
+.skeleton .stats { margin-top: 22px; }
+.chart-bones { display: flex; align-items: flex-end; gap: 4%; height: 220px; margin-top: 18px; }
+.chart-bones .bone { flex: 1; margin: 0 !important; }
+.row-bones { padding: 14px 0; }
+.steps small .bone { width: 104px; height: 11px; margin-top: 5px; background: rgba(255, 255, 255, 0.14); }
+.badge.gemini-writing { display: flex; align-items: center; gap: 12px; }
+.gemini-writing p { margin: 0; flex: 1; }
+.gemini-writing .clock { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.broken { color: var(--text-primary); width: min(400px, calc(100vw - 32px)); }
+
+/* Messages */
+.toasts { position: fixed; right: 20px; bottom: 20px; z-index: 20; display: grid; gap: 10px; width: min(400px, calc(100vw - 28px)); pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 11px; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--baseline); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22); padding: 12px 8px 12px 14px; font-size: 15px; }
+.toast p { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast-mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 13px; font-weight: 700; background: var(--tint); color: var(--accent); }
+.toast.ok .toast-mark { background: rgba(10, 172, 35, 0.16); color: var(--good-text); }
+.toast.warn .toast-mark { background: rgba(251, 179, 21, 0.26); color: var(--text-primary); }
+.toast.bad .toast-mark { background: rgba(220, 60, 61, 0.16); color: var(--bad-text); }
+.toast .link { padding: 0 4px; white-space: nowrap; font-weight: 650; }
+.toast-close { min-height: 0; width: 32px; height: 32px; margin: -5px 0; padding: 0; border: 0; background: none; color: var(--text-secondary); font-size: 13px; }
+
 /* Tablet: brand and seller on top, steps in a row that stays in view */
 @media (max-width: 1079px) {
   .shell { display: block; position: relative; padding-top: 64px; }
@@ -324,6 +353,9 @@ select, input { min-height: 40px; border: 1px solid var(--baseline); background:
   .steps small { display: none; }
   .steps .done { color: var(--good-text); margin-left: 3px; }
   .main { padding: 20px 14px calc(120px + env(safe-area-inset-bottom)); }
+  .toasts { right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); }
+  body:has(.steps) .toasts { bottom: calc(82px + env(safe-area-inset-bottom)); }
+  .toast-close { width: 40px; height: 40px; margin: -9px 0; }
   .rail button.sign-out { left: 16px; bottom: calc(78px + env(safe-area-inset-bottom)); }
   .is-uploading .main { padding-bottom: 60px; }
   .is-uploading .rail button.sign-out { bottom: 14px; }
@@ -366,4 +398,13 @@ select, input { min-height: 40px; border: 1px solid var(--baseline); background:
 }
 @media (prefers-reduced-motion: no-preference) {
   button, .button, .steps a { transition: background-color 0.12s, border-color 0.12s; }
+  .spinner { animation: spin 0.8s linear infinite; }
+  .bone { animation: breathe 1.6s ease-in-out infinite; }
+  .toast { animation: rise 0.18s ease-out; }
 }
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: spin 3s steps(8) infinite; }
+}
+@keyframes spin { to { transform: rotate(1turn); } }
+@keyframes breathe { 50% { opacity: 0.45; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }

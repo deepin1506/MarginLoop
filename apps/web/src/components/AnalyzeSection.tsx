@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { api } from "../api";
+import { api, messageOf } from "../api";
 import { count, inr, inrSigned, pct } from "../format";
 import type { ComponentKey, DimensionKey, MarginAnalysis, SourceOrderRow } from "../types";
+import { RowBones } from "./loading";
 import { DataTable, PageHead, Stat } from "./ui";
 import { WaterfallChart } from "./WaterfallChart";
 
@@ -16,6 +17,8 @@ export function AnalyzeSection({ analysis, children }: { analysis: MarginAnalysi
   const [segment, setSegment] = useState<string | null>(null);
   const [period, setPeriod] = useState<string>(a.current.id);
   const [orders, setOrders] = useState<SourceOrderRow[] | null>(null);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   const [limit, setLimit] = useState(8);
 
   const step = a.waterfall.steps.find((s) => s.key === selected)!;
@@ -28,8 +31,15 @@ export function AnalyzeSection({ analysis, children }: { analysis: MarginAnalysi
       q.set("segment", segment);
     }
     setOrders(null);
-    api.get<{ rows: SourceOrderRow[] }>(`/api/analysis/orders?${q}`).then((r) => setOrders(r.rows));
-  }, [selected, dimension, segment, period]);
+    setOrdersError(null);
+    // Cancelled when the choice changes, so orders for an older choice can't show under the new heading.
+    const stop = new AbortController();
+    api.get<{ rows: SourceOrderRow[] }>(`/api/analysis/orders?${q}`, stop.signal).then(
+      (r) => !stop.signal.aborted && setOrders(r.rows),
+      (e) => !stop.signal.aborted && setOrdersError(messageOf(e)),
+    );
+    return () => stop.abort();
+  }, [selected, dimension, segment, period, tries]);
 
   const ordersChange = a.current.settledOrders / a.baseline.settledOrders - 1;
   const unitsChange = a.current.units / a.baseline.units - 1;
@@ -144,7 +154,7 @@ export function AnalyzeSection({ analysis, children }: { analysis: MarginAnalysi
       <section className="card">
         <div className="card-head">
           <h2>
-            Source orders{segment ? ` · ${segment}` : ""} <span className="muted">{orders ? count(orders.length) : "…"}</span>
+            Source orders{segment ? ` · ${segment}` : ""} <span className="muted">{orders && count(orders.length)}</span>
           </h2>
           <div className="seg-toggle" role="group" aria-label="Period">
             {[a.baseline, a.current].map((p) => (
@@ -152,7 +162,19 @@ export function AnalyzeSection({ analysis, children }: { analysis: MarginAnalysi
             ))}
           </div>
         </div>
-        {orders && (
+        {!orders && !ordersError && (
+          <>
+            <p className="sr-only" role="status">Loading orders…</p>
+            <RowBones rows={8} />
+          </>
+        )}
+        {ordersError && (
+          <div className="badge bad" role="alert">
+            The orders didn't load. {ordersError} <button className="link" onClick={() => setTries((n) => n + 1)}>Try again</button>
+          </div>
+        )}
+        {orders?.length === 0 && <p className="muted">No orders match this choice.</p>}
+        {orders && orders.length > 0 && (
           <>
             <DataTable
               label="Source orders"

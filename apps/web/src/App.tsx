@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, currentDataset } from "./api";
+import { api, ApiError, currentDataset, messageOf } from "./api";
 import { AnalyzeSection } from "./components/AnalyzeSection";
 import { ForecastSection } from "./components/ForecastSection";
+import { ScreenSkeleton } from "./components/loading";
 import { useSignOut } from "./components/SignInGate";
 import { TicketSection } from "./components/TicketSection";
+import { useToast } from "./components/toast";
 import { Brand, StepIcon, type StepId } from "./components/ui";
 import { UploadPanel } from "./components/UploadPanel";
 import { VerifySection } from "./components/VerifySection";
@@ -46,8 +48,11 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const signOut = useSignOut();
+  const toast = useToast();
+  const latest = useRef(0); // so a slow answer for the old data can't replace the new data
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<boolean> => {
+    const turn = ++latest.current;
     setData(null);
     setTicket(null);
     setError(null);
@@ -59,29 +64,45 @@ export function App() {
         api.get<BoxForecast>("/api/forecast"),
         api.get<{ tickets: Ticket[] }>("/api/tickets"),
       ]);
+      if (turn !== latest.current) return false;
       setTicket(t.tickets[0] ?? null);
       setData({ health, info, analysis, forecast });
+      return true;
     } catch (e) {
+      if (turn !== latest.current) return false;
       if (e instanceof ApiError && e.status === 410 && currentDataset.get()) {
         currentDataset.set(null);
         setNotice("Your upload is no longer available, so this is the demo seller again. Uploads aren't saved.");
         return load();
       }
-      setError((e as Error).message ?? String(e));
+      setError(messageOf(e));
+      return false;
     }
   }, []);
-  useEffect(() => void load(), [load]);
+  useEffect(() => {
+    void load();
+    return () => void latest.current++;
+  }, [load]);
+
+  // A failed load tries again by itself once the connection is back.
+  useEffect(() => {
+    if (!error) return;
+    const again = () => void load();
+    window.addEventListener("online", again);
+    return () => window.removeEventListener("online", again);
+  }, [error, load]);
 
   const show = (datasetId: string | null) => {
     currentDataset.set(datasetId);
     setNotice(null);
+    for (const id of ["gemini", "ticket", "verify"]) toast.dismiss(id); // they were about the other data
     setUploading(false);
     location.hash = "analyze";
     window.scrollTo(0, 0);
-    void load();
+    void load().then((ok) => ok && toast.show({ id: "dataset", tone: "ok", text: datasetId ? "Your sheets are in. These are your numbers." : "You're looking at the demo seller again." }));
   };
 
-  const isUpload = data?.info.kind === "upload";
+  const isUpload = data ? data.info.kind === "upload" : currentDataset.get() !== null;
   const steps = isUpload ? STEP_IDS.filter((s) => s !== "verify") : STEP_IDS;
   const step = useStep(steps);
 
@@ -99,8 +120,8 @@ export function App() {
   const notes: Record<StepId, string> = {
     analyze: data ? `${inr(Math.abs(change))} ${change < 0 ? "less" : "more"} per order` : "",
     forecast: data ? `${inr(data.forecast.savingsPerOrder.total)} saving per order` : "",
-    ticket: ticket ? ticket.ticketId : "No ticket yet",
-    verify: ticket ? VERIFY_NOTE[ticket.status] : "After approval",
+    ticket: !data ? "" : ticket ? ticket.ticketId : "No ticket yet",
+    verify: !data ? "" : ticket ? VERIFY_NOTE[ticket.status] : "After approval",
   };
   const done = (s: StepId) => (s === "ticket" && !!ticket) || (s === "verify" && ticket?.status === "trial_met");
   const next = steps[steps.indexOf(step) + 1];
@@ -110,7 +131,7 @@ export function App() {
     <div className={`shell${uploading ? " is-uploading" : ""}${isUpload ? " is-upload" : ""}`}>
       <header className="rail">
         <Brand />
-        {data && !uploading && (
+        {!uploading && (
           <nav className="steps" aria-label="Steps">
             {steps.map((s) => (
               <a key={s} href={`#${s}`} aria-current={s === step ? "step" : undefined}>
@@ -118,7 +139,7 @@ export function App() {
                 <span>
                   {LABELS[s]}
                   {done(s) && <i className="done" role="img" aria-label="done">✓</i>}
-                  <small>{notes[s]}</small>
+                  <small>{notes[s] || (error ? "" : <span className="bone" />)}</small>
                 </span>
               </a>
             ))}
@@ -145,6 +166,7 @@ export function App() {
             )}
           </div>
         )}
+        {!seller && <div className="seller" />}
         {signOut && <button className="link sign-out" onClick={signOut}>Sign out</button>}
       </header>
 
@@ -152,10 +174,10 @@ export function App() {
         {notice && <p className="badge warn" role="status">{notice}</p>}
         {error && (
           <div className="badge bad" role="alert">
-            Couldn't load data: {error} <button className="link" onClick={() => void load()}>Try again</button>
+            Your numbers didn't load. {error} <button className="link" onClick={() => void load()}>Try again</button>
           </div>
         )}
-        {!data && !error && <p className="muted" role="status">Loading your numbers…</p>}
+        {!data && !error && <ScreenSkeleton />}
 
         {uploading && <UploadPanel onDone={show} onCancel={() => setUploading(false)} />}
 
