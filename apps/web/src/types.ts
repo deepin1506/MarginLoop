@@ -4,6 +4,7 @@ export type {
   ComponentKey,
   DimensionBreakdown,
   DimensionKey,
+  GroupComparison,
   MarginAnalysis,
   SourceOrderRow,
   TrialVerification,
@@ -44,6 +45,7 @@ export interface Proposal {
     sourceOrders: { orderId: string; why: string }[];
     allowedFigures: AllowedFigure[];
     forecast: { assumptions: string[] };
+    trialDesign?: string; // older drafts don't have it
   };
   forecastSummary: {
     fromBox: string;

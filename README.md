@@ -35,14 +35,14 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 136 automated checks (core math, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools) |
+| `npm test` | 149 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
 | `npm run demo:reset` | Delete local tickets/proposals (`.data/store.json`) for a fresh demo |
 | `npm run mcp` | Start the MCP server on stdio. AI apps normally start it themselves |
 | `npm run gemini:check` | Time real Gemini calls and check each draft, to pick a model that answers quickly |
-| `npm run critic:check` | Measure the second AI check on 19 drafts with a known answer |
+| `npm run critic:check` | Measure the second AI check on 21 drafts with a known answer |
 | `npm run gemini:probe` | Find out why Gemini is slow: queueing, thinking or the request itself |
 | `npm run gemini:models` | List models your `GEMINI_API_KEY` can call |
 
@@ -62,6 +62,8 @@ The seller is **Kalaa Ghar Studio, Jaipur** (synthetic). It sells one SKU, `KGS-
 
 **4 · Verify.** Click **Load December settlement & verify**. Of 96 trial orders, **58 have settled** and **38 are pending**. Pending orders are listed and kept out of every per-order figure. Observed saving: **₹61.51 per order, target met**. Shipping + packaging alone (₹32.21) clears the target too. The page flags that the returns saving rests on just 5 returns. It also lists 3 orders billed above the projected slab, likely weight disputes to raise with the marketplace.
 
+Then scroll to **Was it the new box, or just December?** Every second single-mug order stayed in the old box on the same dates. Against those, the shipping and packaging saving is **proven** (₹35.66, likely ₹29.90 to ₹41.41). The returns saving is **too early to tell** (₹21.60, likely −₹28.96 to ₹72.17).
+
 ## How the numbers work
 
 **Profit formula** (per order *i*, INR), in [`packages/core/src/profit.ts`](packages/core/src/profit.ts):
@@ -79,7 +81,19 @@ That equals `net_settlement − packaging − cogs + recovered_cogs`, and the co
 
 **Forecast**, in [`forecast.ts`](packages/core/src/forecast.ts): billed weight = max(dead weight, L×W×H ÷ 5000), rounded up to a 0.5 kg slab, priced from [`fixtures/shipping_rates.csv`](fixtures/shipping_rates.csv). This is a sample table, not an official marketplace rate card.
 
-**Verification**, in [`verify.ts`](packages/core/src/verify.ts): shipping and packaging are compared with *the same settled trial orders priced in the old box*, which removes zone-mix differences. Returns are compared with the pre-trial rate, because whether an order gets returned can't be replayed. In the fixtures, delivered and returned orders settle with the same lag, so the settled cohort isn't biased toward non-returns.
+**Verification**, in [`verify.ts`](packages/core/src/verify.ts): shipping and packaging are compared with *the same settled trial orders priced in the old box*, which removes zone-mix differences. Returns are compared with the pre-trial rate, because whether an order gets returned can't be replayed. That makes the returns part a before-and-after comparison, which the next check doesn't rely on. In the fixtures, delivered and returned orders settle with the same lag, so the settled cohort isn't biased toward non-returns.
+
+**Comparison group**, in [`comparison.ts`](packages/core/src/comparison.ts): trial orders against orders kept in the old box on the same dates, using what each was really billed. Each part gets a 95% Welch range, and a verdict only when the data allows one:
+
+| Verdict | When |
+|---|---|
+| Proven | At least 30 settled orders in each group, and the whole range is a saving |
+| Costs more | The same, and the whole range is a loss |
+| Too early to tell | Anything else. Returns, and the total that includes them, also need 10 returned orders in each group |
+
+- **It doesn't change the first result.** ₹61.51 and the ticket's verdict stay as they were, and the new result sits beside them.
+- **How the sample group was made:** its return rate was fixed before any result was computed, as the September and October average for single-unit orders (32 of 279). It used one random seed, with no re-rolls. By chance it has more national orders than the trial group (59% against 48%), so the app points to the same-order ₹32.21 for shipping and packaging.
+- **Not covered yet:** the MCP `verify` tool still returns only the first result, and nothing checks that a real seller kept to every second order.
 
 Out of scope: GST on fees, TCS/TDS, payment-gateway and storage fees.
 
@@ -103,7 +117,7 @@ Code can prove that every number in a draft is right. It can't tell that "this m
 - **It never replaces the number checks,** and it never sees a draft that failed them.
 - **A check that didn't run is never shown as a pass.** The draft still appears, and the screen says to read the wording closely.
 - **What it's sent:** the draft, the figures it may quote, the trial and its assumptions. Not the seller's name or the order IDs, unless the draft's own text mentions them.
-- **How good is it?** [`evals/critic-cases.ts`](evals/critic-cases.ts) has 19 synthetic drafts. On 25 December 2026, `npm run critic:check` ran them against the real model:
+- **How good is it?** [`evals/critic-cases.ts`](evals/critic-cases.ts) has 21 synthetic drafts. On 25 December 2026, `npm run critic:check` ran the first 19 against the real model:
 
   | | Result |
   |---|---|
@@ -111,7 +125,9 @@ Code can prove that every number in a draft is right. It can't tell that "this m
   | Good drafts, sent back | 0 of 6 |
   | Median time | 364 ms |
 
-  Every cut-off from 0.4 to 0.9 gave the same split, so 0.7 stayed. This is a small test: the same author wrote the drafts and the questions, the planted problems are fairly plain, and none of the 19 was written by Gemini. It shows the check works, not how often it will be wrong on real drafts.
+  Every cut-off from 0.4 to 0.9 gave the same split, so 0.7 stayed. This is a small test: the same author wrote the drafts and the questions, the planted problems are fairly plain, and none was written by Gemini. It shows the check works, not how often it will be wrong on real drafts.
+
+  **These results are from before the comparison group.** One question and the trial description have changed since, and 2 drafts were added, so the test needs another run.
 
 ## Use your own sheets
 

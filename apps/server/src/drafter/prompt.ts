@@ -20,6 +20,7 @@ export function buildUserPrompt(e: EvidencePack, feedback?: string[]): string {
     periods: e.periods,
     top_profit_drivers: e.drivers,
     forecast: e.forecast,
+    trial_design: e.trialDesign,
     success_target: e.target,
     source_orders: e.sourceOrders,
     allowed_figures: e.allowedFigures,

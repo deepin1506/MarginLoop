@@ -220,6 +220,16 @@ select, input { min-height: 40px; border: 1px solid var(--baseline); background:
 .evidence h3:first-child { margin-top: 4px; }
 .evidence p { margin: 2px 0 8px; }
 .evidence table { margin: 0; }
+.ranges { list-style: none; padding: 0; margin: 16px 0 8px; display: grid; gap: 18px; }
+.range-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.range-head .badge { margin: 0; padding: 2px 10px; }
+.range-saving { margin: 2px 0; font-variant-numeric: tabular-nums; }
+.range-track { position: relative; height: 18px; margin: 6px 8px; }
+.range-track::before { content: ""; position: absolute; inset: 8px 0; background: var(--border); border-radius: 2px; }
+.range-zero { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--text-secondary); }
+.range-bar { position: absolute; top: 6px; bottom: 6px; border-radius: 3px; background: var(--text-secondary); opacity: 0.55; }
+.ranges .proven .range-bar { background: var(--good); opacity: 0.7; }
+.range-dot { position: absolute; top: 4px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--text-primary); box-shadow: 0 0 0 2px var(--surface-1); }
 .wording-check { list-style: none; padding: 0; margin: 4px 0; }
 .wording-check li { margin: 5px 0; padding-left: 22px; position: relative; }
 .wording-check li::before { content: "✓"; position: absolute; left: 2px; color: var(--good-text); }

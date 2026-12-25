@@ -50,8 +50,8 @@ export const WORDING_QUESTIONS = [
     passed: "Sticks to this trial and its target",
     problem: "It changes the trial or its target.",
     instructions: "Does the DRAFT ask for something different from the TRIAL described in the FACTS, or change its success target?",
-    yes: "The draft adds another action such as changing prices or couriers, includes orders the trial leaves out, skips the trial, or gives a softer or different success target.",
-    no: "The draft proposes only the smaller-box trial for the eligible single-unit orders. Saying how long it runs, how it's packed or how it's compared is fine.",
+    yes: "The draft adds another action such as changing prices or couriers, includes orders the trial leaves out, keeps no orders in the old box to compare with, skips the trial, or gives a softer or different success target.",
+    no: "The draft proposes only the smaller-box trial, with some single-unit orders in the new box and the others in the old box. Saying how long it runs, how it's packed or how it's compared is fine.",
   },
   {
     key: "hides_risk",

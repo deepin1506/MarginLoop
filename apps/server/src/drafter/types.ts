@@ -26,6 +26,8 @@ export interface EvidencePack {
     periodSavings: number;
     assumptions: string[];
   };
+  /** How the trial is run, so the result can be compared fairly. */
+  trialDesign: string;
   target: { minSavingsPerOrder: number; minSettledOrders: number; description: string };
   sourceOrders: { orderId: string; why: string }[];
   allowedFigures: AllowedFigure[];

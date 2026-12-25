@@ -32,6 +32,7 @@ export interface Manifest {
     baseline: PeriodFiles;
     current: PeriodFiles;
     trial: PeriodFiles;
+    control?: PeriodFiles; // orders kept in the old box during the trial
   };
   trialConfig: Dataset["trialConfig"];
 }
@@ -216,7 +217,18 @@ export function loadDataset(read: Reader, opts: { includeTrial?: boolean } = {})
   for (const code of [ds.trialConfig.fromBox, ds.trialConfig.toBox]) {
     if (!boxes.some((b) => b.boxCode === code)) throw new DataError("manifest.json", [`trial box ${code} not in boxes`]);
   }
-  if (opts.includeTrial) ds.trial = loadPeriod(read, manifest.periods.trial, boxes, manifest.sku);
+  if (opts.includeTrial) {
+    const { trial, control } = manifest.periods;
+    ds.trial = loadPeriod(read, trial, boxes, manifest.sku);
+    if (control) {
+      ds.control = loadPeriod(read, control, boxes, manifest.sku);
+      const issues: string[] = [];
+      if (control.from !== trial.from || control.to !== trial.to) issues.push("the comparison group must cover the same dates as the trial");
+      const inTrial = new Set(ds.trial.orders.map((o) => o.orderId));
+      for (const o of ds.control.orders) if (inTrial.has(o.orderId)) issues.push(`${o.orderId} is in both groups`);
+      if (issues.length) throw new DataError(control.orders, issues);
+    }
+  }
   return ds;
 }
 

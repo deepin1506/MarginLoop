@@ -33,7 +33,7 @@ export class FakeDrafter implements Drafter {
     const draft: TicketDraft = {
       title: `Trial ${e.forecast.toBox} box for single-unit ${e.sku.sku} orders`,
       problem: `Profit per order ${change} from ${inr(ppoBase.value)} in ${e.periods.baseline.label} to ${inr(ppoCur.value)} in ${e.periods.current.label}${change === "fell" && moreOrders ? ", even though orders went up" : ""}.${drags} The ${e.forecast.fromBox} box can push a parcel into a higher shipping slab.`,
-      proposal: `Ship single-unit orders in the ${e.forecast.toBox} box with a molded pulp insert for two weeks. Keep multi-unit orders in ${e.forecast.fromBox}. Compare settled trial orders against the replay of ${eligible.value} eligible orders.`,
+      proposal: `For two weeks, ship every second single-unit order in the ${e.forecast.toBox} box with a molded pulp insert. Keep the others, and all multi-unit orders, in ${e.forecast.fromBox}. Then compare the two groups over the same dates. The forecast replays ${eligible.value} eligible orders.`,
       expected_impact: `The forecast projects ${inr(save.value)} saved per order, of which ${inr(ship.value)} is shipping. The trial succeeds at ${inr(target.value)} or more per settled order.`,
       risks: [
         "The marketplace may re-weigh parcels and bill a higher slab.",

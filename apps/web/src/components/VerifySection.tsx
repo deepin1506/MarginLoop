@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, messageOf } from "../api";
 import { count, inr, inrSigned, pct } from "../format";
-import type { Ticket, TrialVerification } from "../types";
+import type { GroupComparison, Ticket, TrialVerification } from "../types";
 import { BusyButton } from "./loading";
 import { useToast } from "./toast";
 import { DataTable, PageHead, Stat } from "./ui";
@@ -20,6 +20,7 @@ const ROWS = [
 
 export function VerifySection({ ticket, onTicket }: { ticket: Ticket | null; onTicket: (t: Ticket) => void }) {
   const [v, setV] = useState<TrialVerification | null>(null);
+  const [groups, setGroups] = useState<GroupComparison | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [limit, setLimit] = useState(10);
@@ -31,8 +32,9 @@ export function VerifySection({ ticket, onTicket }: { ticket: Ticket | null; onT
     setBusy(true);
     setError(null);
     try {
-      const res = await api.post<{ ticket: Ticket; verification: TrialVerification }>(`/api/tickets/${ticket!.ticketId}/verify`);
+      const res = await api.post<{ ticket: Ticket; verification: TrialVerification; comparison?: GroupComparison }>(`/api/tickets/${ticket!.ticketId}/verify`);
       setV(res.verification);
+      setGroups(res.comparison ?? null);
       onTicket(res.ticket);
       if (!checked) toast.show({ id: "verify", tone: "ok", text: "Trial checked. The result is saved with your ticket." });
     } catch (e) {
@@ -94,6 +96,8 @@ export function VerifySection({ ticket, onTicket }: { ticket: Ticket | null; onT
               <Stat label="Not in trial" value={count(v.notInTrial.length)} sub="multi-unit, old box" />
             </div>
           </section>
+
+          {groups && <GroupsCard c={groups} beforeAfter={v.observedSavings.total} />}
 
           <section className="card">
             <h2>Forecast against what happened</h2>
@@ -180,5 +184,63 @@ export function VerifySection({ ticket, onTicket }: { ticket: Ticket | null; onT
         </>
       )}
     </>
+  );
+}
+
+const PART_VERDICT = {
+  proven: { text: "Proven", cls: "ok" },
+  worse: { text: "Costs more", cls: "bad" },
+  too_early: { text: "Too early to tell", cls: "warn" },
+} as const;
+
+/** The trial beside orders that stayed in the old box on the same dates. */
+function GroupsCard({ c, beforeAfter }: { c: GroupComparison; beforeAfter: number }) {
+  // Infinity becomes null on its way here, when a group is too small for a range.
+  const known = c.parts.filter((p) => p.low !== null && p.high !== null);
+  const min = Math.min(0, ...known.map((p) => p.low));
+  const max = Math.max(1, ...known.map((p) => p.high));
+  const at = (x: number) => `${((x - min) / (max - min)) * 100}%`;
+  return (
+    <section className="card">
+      <h2>Was it the new box, or just December?</h2>
+      <p className="muted">
+        During the trial, every second single-mug order stayed in the old box. Both groups shipped on the same dates, so the season can't explain a
+        difference between them. The {inr(beforeAfter)} above is measured differently: its returns part compares December with October.
+      </p>
+      <ul className="ranges">
+        {c.parts.map((p) => {
+          const verdict = PART_VERDICT[p.verdict];
+          const hasRange = p.low !== null && p.high !== null;
+          return (
+            <li key={p.key} className={p.verdict}>
+              <div className="range-head">
+                <b>{p.label}</b>
+                <span className={`badge ${verdict.cls}`}>{verdict.text}</span>
+              </div>
+              <div className="range-saving">
+                <b>{inrSigned(p.saving)}</b> <span className="muted small">{hasRange ? `likely ${inrSigned(p.low)} to ${inrSigned(p.high)}` : "not enough orders for a range"}</span>
+              </div>
+              {hasRange && (
+                <div className="range-track" aria-hidden>
+                  <span className="range-zero" style={{ left: at(0) }} />
+                  <span className="range-bar" style={{ left: at(p.low), right: `calc(100% - ${at(p.high)})` }} />
+                  <span className="range-dot" style={{ left: at(p.saving) }} />
+                </div>
+              )}
+              <div className="muted small">Old box {inr(p.oldBox)} · new box {inr(p.newBox)} per settled order</div>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="muted small range-key">The dot is the saving per order, the bar its likely range, and the thin line is zero. A bar that crosses the line could be a saving or a loss. Returns, and
+        the total that includes them, also need at least {c.minReturnedPerGroup} returned orders in each group before they count as proven.</p>
+      <ul className="cautions">
+        {c.findings.map((f) => <li key={f}>{f}</li>)}
+      </ul>
+      <p className="muted small">
+        Settled orders compared: {count(c.oldGroup.settled)} of {count(c.oldGroup.orders)} in {c.oldGroup.boxCode}, {count(c.newGroup.settled)} of {count(c.newGroup.orders)} in{" "}
+        {c.newGroup.boxCode}. The ranges are 95% ranges, and rough while few orders have come back.
+      </p>
+    </section>
   );
 }

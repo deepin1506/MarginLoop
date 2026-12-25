@@ -40,6 +40,14 @@
       "to": "2026-12-14",
       "orders": "orders_2026-12_trial.csv",
       "settlement": "settlement_2026-12_trial.csv"
+    },
+    "control": {
+      "id": "2026-12-control",
+      "label": "Dec 1–14 2026, old box",
+      "from": "2026-12-01",
+      "to": "2026-12-14",
+      "orders": "orders_2026-12_control.csv",
+      "settlement": "settlement_2026-12_control.csv"
     }
   },
   "trialConfig": {

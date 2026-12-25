@@ -6,6 +6,7 @@ import { loadConfig } from "../src/config";
 import { criticInput, GeminiCritic, LOOK_AT, STOP_AT, verdictFor, type Critic, type WordingCheck } from "../src/critic/critic";
 import { WORDING_QUESTIONS, type WordingKey } from "../src/critic/questions";
 import { FakeDrafter } from "../src/drafter/fake";
+import { buildUserPrompt } from "../src/drafter/prompt";
 import type { Drafter, TicketDraft } from "../src/drafter/types";
 import { Engine } from "../src/engine";
 import { buildEvidence } from "../src/evidence";
@@ -162,6 +163,26 @@ describe("the second AI check in the draft flow", () => {
     const { draftId } = (await app.inject({ method: "POST", url: "/api/drafts" })).json();
     const done = (await app.inject({ url: `/api/drafts/${draftId}?waitMs=5000` })).json() as { proposal: Proposal };
     expect(done.proposal.wordingCheck).toMatchObject({ state: "checked", model: "critic-test" });
+  });
+});
+
+describe("the comparison group in the app", () => {
+  it("tells Gemini, the second check and the seller how the trial is split", async () => {
+    expect(evidence.trialDesign).toContain("every second single-unit order");
+    expect(buildUserPrompt(evidence)).toContain(evidence.trialDesign);
+    expect(criticInput(draft, evidence)).toContain(evidence.trialDesign);
+    expect(draft.proposal).toContain("every second single-unit order");
+  });
+
+  it("comes back with the trial result, and leaves the saved verdict as it was", async () => {
+    const app = await buildApp({ engine, store: new MemoryStore(), drafter: new FakeDrafter() });
+    const p = (await app.inject({ method: "POST", url: "/api/proposals", payload: { offline: true } })).json() as Proposal;
+    const { ticket } = (await app.inject({ method: "POST", url: `/api/proposals/${p.proposalId}/approve`, payload: { draftHash: p.draftHash } })).json();
+    const res = (await app.inject({ method: "POST", url: `/api/tickets/${ticket.ticketId}/verify` })).json();
+    expect(res.comparison.parts.map((x: { key: string; verdict: string }) => [x.key, x.verdict])).toEqual([
+      ["shipping_packaging", "proven"], ["returns", "too_early"], ["total", "too_early"],
+    ]);
+    expect(res.ticket).toMatchObject({ status: "trial_met", verification: { observedSavings: { total: expect.closeTo(61.51, 2) } } });
   });
 });
 

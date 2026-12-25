@@ -43,7 +43,7 @@ export function criticInput(d: TicketDraft, e: EvidencePack): string {
     ...facts,
     `- Cost parts that lowered profit per order most: ${e.drivers.map((x) => x.label.toLowerCase()).join(", ") || "none"}`,
     "",
-    `TRIAL: move eligible single-unit orders from the ${f.fromBox} box to the smaller ${f.toBox} box, because a smaller parcel can be billed at a lower weight slab. Orders with more than one unit stay in ${f.fromBox}.`,
+    `TRIAL: test the smaller ${f.toBox} box against the ${f.fromBox} box, because a smaller parcel can be billed at a lower weight slab. ${e.trialDesign}`,
     `SUCCESS TARGET: ${e.target.description}`,
     ...f.assumptions.map((a) => `ASSUMPTION: ${a}`),
     "",

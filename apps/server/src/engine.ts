@@ -2,11 +2,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   analyzeMargin,
+  compareGroups,
   forecastBoxChange,
   loadDataset,
   verifyTrial,
   type BoxForecast,
   type Dataset,
+  type GroupComparison,
   type MarginAnalysis,
   type PeriodSummary,
   type TrialVerification,
@@ -26,6 +28,7 @@ export class Engine {
   readonly forecast: BoxForecast;
   private trialDs?: Dataset;
   private verification?: TrialVerification;
+  private groups?: GroupComparison;
 
   readonly read: ReadFile;
 
@@ -53,5 +56,12 @@ export class Engine {
   verify(): TrialVerification {
     const ds = this.trialData();
     return (this.verification ??= verifyTrial(ds, ds.trial!, this.forecast));
+  }
+
+  /** The trial against orders kept in the old box on the same dates. Undefined when no orders were kept back. */
+  compare(): GroupComparison | undefined {
+    const ds = this.trialData();
+    if (!ds.control) return undefined;
+    return (this.groups ??= compareGroups(ds, ds.trial!, ds.control, this.forecast, this.verify()));
   }
 }

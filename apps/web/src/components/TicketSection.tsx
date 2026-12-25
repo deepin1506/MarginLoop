@@ -290,6 +290,13 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
                 <h3>Success target (set by the system)</h3>
                 <p className="target">{proposal.target.description}</p>
 
+                {proposal.evidence.trialDesign && (
+                  <>
+                    <h3>How the trial runs (set by the system)</h3>
+                    <p>{proposal.evidence.trialDesign}</p>
+                  </>
+                )}
+
                 <h3>Forecast</h3>
                 <p>
                   {proposal.forecastSummary.fromBox} → {proposal.forecastSummary.toBox}: {inr(proposal.forecastSummary.savingsPerOrder.total)} per

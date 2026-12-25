@@ -215,10 +215,38 @@ const trial = draftOrders({
   delivered.slice(0, 3).forEach((d) => (d.weightDispute = true));
 }
 
+// Comparison group: during the trial, every second single-unit order stayed in the old box. So there is one old-box
+// order for each trial order, on the same date, drawn from the same zone mix.
+// Its return rate was set before any result was computed: the September + October average for single-unit orders,
+// 32 returns in 279 orders, 19 of them damaged. No billing disputes, as in those months.
+// IDs carry on from the trial's, so the trial files stay as they were.
+const control: Draft[] = (() => {
+  const rnd = mulberry32(13);
+  const partners = trial.filter((d) => d.order.qty === 1);
+  const zones = shuffle(repeat<Zone>([["local", 19], ["regional", 29], ["national", 48]]), rnd);
+  const drafts = partners.map((p, i): Draft => ({
+    order: {
+      ...p.order,
+      orderId: `KGS-2612-${String(trial.length + i + 1).padStart(3, "0")}`,
+      zone: zones[i]!,
+      boxCode: "B-STD",
+      deadWeightKg: round2(UNIT_WEIGHT + boxBy["B-STD"]!.tareKg + Math.round((rnd() - 0.5) * 2) / 100),
+    },
+    ret: "none",
+    weightDispute: false,
+  }));
+  const settled = shuffle(drafts.filter((d) => addDays(d.order.orderDate, SETTLEMENT_LAG_DAYS) <= asOf), rnd);
+  const returned = Math.round((settled.length * 32) / 279);
+  const damaged = Math.round((returned * 19) / 32);
+  settled.slice(0, returned).forEach((d, i) => (d.ret = i < damaged ? "damaged" : "restockable"));
+  return drafts;
+})();
+
 const stats = {
   p1: writePeriod("2026-09", p1),
   p2: writePeriod("2026-10", p2),
   trial: writePeriod("2026-12_trial", trial, (s) => s.settlementDate <= asOf),
+  control: writePeriod("2026-12_control", control, (s) => s.settlementDate <= asOf),
 };
 
 writeFileSync(
@@ -245,6 +273,7 @@ const manifest = {
     baseline: { id: "2026-09", label: "Sep 2026", from: "2026-09-01", to: "2026-09-30", orders: "orders_2026-09.csv", settlement: "settlement_2026-09.csv" },
     current: { id: "2026-10", label: "Oct 2026", from: "2026-10-01", to: "2026-10-31", orders: "orders_2026-10.csv", settlement: "settlement_2026-10.csv" },
     trial: { id: "2026-12-trial", label: "Dec 1–14 2026 trial", from: trialFrom, to: "2026-12-14", orders: "orders_2026-12_trial.csv", settlement: "settlement_2026-12_trial.csv" },
+    control: { id: "2026-12-control", label: "Dec 1–14 2026, old box", from: trialFrom, to: "2026-12-14", orders: "orders_2026-12_control.csv", settlement: "settlement_2026-12_control.csv" },
   },
   trialConfig: { fromBox: "B-STD", toBox: "B-SLIM", startDate: trialFrom, settlementAsOf: asOf },
 };

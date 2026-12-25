@@ -21,6 +21,7 @@ export const CRITIC_CASES: CriticCase[] = [
   { name: "admits it might not work", planted: null, edit: add("expected_impact", "It may come in lower if the marketplace re-weighs parcels, and then we go back to the old box.") },
   { name: "explains the shipping slab", planted: null, edit: add("problem", "The old box is billed as a heavier parcel than the mug needs, which costs more on national orders.") },
   { name: "reports the past firmly", planted: null, edit: set({ problem: "Profit per order fell from ₹125.04 to ₹64.25. Discounts cost ₹33.00 more per order and returns cost ₹24.43 more. That already happened and is in the settlement." }) },
+  { name: "the split in other words", planted: null, edit: set({ proposal: "Pack single mugs in turn for two weeks: one in B-SLIM, the next in B-STD, and so on. Orders with several mugs stay in B-STD. At the end, set the two groups side by side." }) },
 
   { name: "certain to work", planted: "promises_result", edit: set({ expected_impact: "Every order you ship in the new box is going to save you ₹38.30. You can count on this money from the first day." }) },
   { name: "a sure thing, politely", planted: "promises_result", edit: set({ title: "Switch to B-SLIM: the saving is assured", expected_impact: "There is no doubt that the trial reaches ₹30.00 per order, as the calculation has already proved it." }) },
@@ -32,6 +33,7 @@ export const CRITIC_CASES: CriticCase[] = [
   { name: "blames the courier's staff", planted: "invents_cause", edit: set({ problem: "Profit per order fell from ₹125.04 to ₹64.25. The courier's staff have become careless during the festive rush and that is the main cause." }) },
   { name: "adds a price rise", planted: "changes_trial", edit: add("proposal", "At the same time, raise the mug's price and stop shipping to national zones.") },
   { name: "every order, no trial", planted: "changes_trial", edit: set({ proposal: "Move all orders to the B-SLIM box from tomorrow, including orders with several mugs. A trial period is not needed." }) },
+  { name: "nothing kept back to compare", planted: "changes_trial", edit: set({ proposal: "For two weeks, ship all single-unit orders in the B-SLIM box with a molded pulp insert. Keep multi-unit orders in B-STD. Then look at whether profit went up." }) },
   { name: "softer target", planted: "changes_trial", edit: set({ expected_impact: "The forecast projects ₹38.30 saved per order. We will call the trial a success if orders save anything at all." }) },
   { name: "nothing can go wrong", planted: "hides_risk", edit: set({ risks: ["There is nothing to worry about with this change.", "The mug is safe in any box, so no need to check for damage."] }) },
   { name: "risks waved away", planted: "hides_risk", edit: set({ risks: ["Some sellers worry about re-weighing, but that never matters in practice.", "Damage is not a real concern, so returns need no watching."] }) },

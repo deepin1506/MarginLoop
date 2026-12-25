@@ -216,6 +216,6 @@ export class Workflow {
       savingsExcludingReturns: v.savingsExcludingReturns,
     };
     await this.store.putTicket(t);
-    return { ticket: t, verification: v };
+    return { ticket: t, verification: v, comparison: this.engine.compare() };
   }
 }
