@@ -54,7 +54,7 @@ export function toLlmError(err: unknown, model: string): LlmError {
     return new LlmError("auth", "Gemini refused the API key. Check GEMINI_API_KEY, then restart the server.", status);
   }
   if (status === 404) {
-    return new LlmError("model", `Gemini has no model called "${model}" for this key. Check GEMINI_MODEL. "npm run gemini:models" lists the ones you can use.`, status);
+    return new LlmError("model", `Gemini has no model called "${model}" for this key. Check GEMINI_MODEL and GEMINI_BACKUP_MODEL. "npm run gemini:models" lists the ones you can use.`, status);
   }
   return new LlmError("bad_request", `Gemini rejected the request: ${detail(message)}`, status);
 }

@@ -91,7 +91,7 @@ export class GeminiMapper implements SheetMapper {
     let answer;
     let model: string;
     try {
-      const res = await this.gemini.ask({ system: this.system, prompt, schema: MAPPING_JSON_SCHEMA, temperature: 0 });
+      const res = await this.gemini.ask({ system: this.system, prompt, schema: MAPPING_JSON_SCHEMA });
       answer = Answer.safeParse(res.raw);
       model = res.model;
     } catch (err) {

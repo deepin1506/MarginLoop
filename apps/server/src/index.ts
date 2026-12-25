@@ -6,7 +6,7 @@ import { GeminiDrafter } from "./drafter/gemini";
 import { loadPrompt, loadSystemInstruction } from "./drafter/prompt";
 import type { Drafter } from "./drafter/types";
 import { Engine } from "./engine";
-import { GeminiJson } from "./llm/gemini-json";
+import { GeminiJson, type GeminiOptions } from "./llm/gemini-json";
 import type { TryLog } from "./llm/retry";
 import { createFirestoreStore } from "./store/firestore";
 import { MemoryStore } from "./store/memory";
@@ -26,17 +26,18 @@ function geminiKey(cfg: Config): string | undefined {
 }
 
 const logTry = (entry: TryLog) => console.log(JSON.stringify({ msg: "gemini call", ...entry }));
+const geminiOptions = (cfg: Config): GeminiOptions => ({ backupModel: cfg.geminiBackupModel || undefined, thinking: cfg.geminiThinking, log: logTry });
 
 function makeMapper(cfg: Config): SheetMapper {
   const key = geminiKey(cfg);
   if (!key) return new NameMapper();
-  return new GeminiMapper(new GeminiJson(key, cfg.geminiModel, { log: logTry }), loadPrompt(cfg.promptsDir, "sheet-mapping.system.md"));
+  return new GeminiMapper(new GeminiJson(key, cfg.geminiModel, geminiOptions(cfg)), loadPrompt(cfg.promptsDir, "sheet-mapping.system.md"));
 }
 
 function makeDrafter(cfg: Config): Drafter {
   const key = geminiKey(cfg);
   if (!key) return new FakeDrafter();
-  return new FallbackDrafter(new GeminiDrafter(key, cfg.geminiModel, loadSystemInstruction(cfg.promptsDir), { log: logTry }), new FakeDrafter());
+  return new FallbackDrafter(new GeminiDrafter(key, cfg.geminiModel, loadSystemInstruction(cfg.promptsDir), geminiOptions(cfg)), new FakeDrafter());
 }
 
 const cfg = loadConfig();

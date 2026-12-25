@@ -25,6 +25,7 @@
     "test": "vitest run",
     "bench": "tsx scripts/bench.ts",
     "typecheck": "tsc -p packages/core && tsc -p apps/server && tsc -p apps/web",
+    "gemini:check": "tsx scripts/check-gemini.ts",
     "gemini:models": "tsx scripts/list-gemini-models.ts"
   },
   "devDependencies": {

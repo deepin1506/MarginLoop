@@ -1,10 +1,17 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { withRetries, type RetryClock, type TryLog } from "./retry";
 
 /** The slice of the SDK we use, so tests can pass a stub client instead of calling the API. */
 export type GenerateContentClient = Pick<GoogleGenAI["models"], "generateContent">;
 
+export const THINKING_LEVELS = ["minimal", "low", "medium", "high"] as const;
+export type Thinking = (typeof THINKING_LEVELS)[number];
+
 export interface GeminiOptions {
+  /** Used when the main model is busy, over its limit or too slow. */
+  backupModel?: string;
+  /** Gemini 4 thinks at "high" unless told otherwise, which is slow. Code checks every figure, so "low" is enough. */
+  thinking?: Thinking;
   client?: GenerateContentClient;
   timeoutMs?: number;
   clock?: RetryClock;
@@ -15,38 +22,44 @@ export interface JsonRequest {
   system: string;
   prompt: string;
   schema: unknown;
-  temperature?: number;
   deadline?: number;
 }
 
 /** One structured-output call to Gemini, with the shared retry rules. */
 export class GeminiJson {
-  private readonly models: GenerateContentClient;
+  private readonly client: GenerateContentClient;
+  private readonly models: string[];
 
   constructor(
     apiKey: string,
     readonly model: string,
     private readonly opts: GeminiOptions = {},
   ) {
-    this.models = opts.client ?? new GoogleGenAI({ apiKey }).models;
+    this.client = opts.client ?? new GoogleGenAI({ apiKey }).models;
+    this.models = [...new Set([model, opts.backupModel].filter((m) => m !== undefined))];
   }
 
   async ask(req: JsonRequest): Promise<{ raw: unknown; model: string }> {
+    const thinking = this.opts.thinking ?? "low";
+    let answeredBy = this.model;
     const res = await withRetries(
-      (abortSignal) =>
-        this.models.generateContent({
-          model: this.model,
+      (abortSignal, model) => {
+        answeredBy = model;
+        return this.client.generateContent({
+          model,
           contents: req.prompt,
           config: {
             systemInstruction: req.system,
             responseMimeType: "application/json",
             responseJsonSchema: req.schema,
-            temperature: req.temperature ?? 0.2,
+            // No temperature: Gemini 4 ignores it, and Google says to leave it out.
+            thinkingConfig: { thinkingLevel: ThinkingLevel[thinking.toUpperCase() as Uppercase<Thinking>] },
             abortSignal,
           },
-        }),
+        });
+      },
       {
-        model: this.model,
+        models: this.models,
         deadline: req.deadline,
         perTryMs: this.opts.timeoutMs,
         clock: this.opts.clock,
@@ -64,6 +77,6 @@ export class GeminiJson {
     } catch {
       raw = { _unparseable: text.slice(0, 500) };
     }
-    return { raw, model: res.modelVersion || this.model };
+    return { raw, model: res.modelVersion || answeredBy };
   }
 }

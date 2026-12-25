@@ -35,12 +35,13 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 89 automated checks (core math, API workflow, sign-in, sheet upload, Gemini retries, MCP tools) |
+| `npm test` | 92 automated checks (core math, API workflow, sign-in, sheet upload, Gemini retries, MCP tools) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
 | `npm run demo:reset` | Delete local tickets/proposals (`.data/store.json`) for a fresh demo |
 | `npm run mcp` | Start the MCP server on stdio. AI apps normally start it themselves |
+| `npm run gemini:check` | Time real Gemini calls and check each draft, to pick a model that answers quickly |
 | `npm run gemini:models` | List models your `GEMINI_API_KEY` can call |
 
 With no `GEMINI_API_KEY`, ticket drafting uses the **offline template**, the same deterministic test double the automated checks use. The UI labels which drafter wrote each draft. To use Gemini, run `GEMINI_API_KEY=… npm start`. See [Gemini](#gemini) below.
@@ -137,7 +138,7 @@ The key only covers `/mcp`. The web app has its own sign-in, below.
 
 ### Sign-in for the web app
 
-Set `APP_PASSCODE` (at least 12 characters) and visitors must type it before they can see or approve anything. A session lasts 12 hours, and changing the passcode ends every session. Without it the app is open, which is fine on your own computer. On Cloud Run the server won't start without it.
+Without a passcode, the app only answers on the computer it runs on. Set `APP_PASSCODE` (at least 12 characters) and visitors must type it before they can see or approve anything. A session lasts 12 hours, and changing the passcode ends every session. On Cloud Run the server won't start without it.
 
 It's one shared passcode, not seller accounts: everyone who has it sees and approves the same things. Each wrong guess waits half a second, but nothing locks out repeated guesses, so use a long random passcode.
 
@@ -174,7 +175,13 @@ The receipt is a fingerprint, **not a signature**. The proof is that MarginLoop 
 ## Gemini
 
 1. Get a key in Google AI Studio and run `GEMINI_API_KEY=… npm run gemini:models` to see which models your key can call.
-2. Start with `GEMINI_API_KEY=… GEMINI_MODEL=<model> npm start`. The default `gemini-3.6-flash` was the only Flash ID that appeared in both of Google's current model lists, which disagree with each other. Check it.
+2. Run `npm run gemini:check` to see which one answers quickly today, then `npm start`.
+
+   | Setting | Default | What it does |
+   |---|---|---|
+   | `GEMINI_MODEL` | `gemini-helium` | Tried first |
+   | `GEMINI_BACKUP_MODEL` | `gemini-4-hydrogen` | Tried next when the first is busy, over its limit or too slow. Empty turns it off |
+   | `GEMINI_THINKING` | `low` | Gemini 4 thinks at `high` by default, which is slow. Code checks every figure, so `low` is enough |
 3. **Refine the prompt in AI Studio.** Paste [`prompts/ticket-draft.system.md`](prompts/ticket-draft.system.md) as the system instruction. Paste the JSON schema from [`drafter/types.ts`](apps/server/src/drafter/types.ts) (`TICKET_DRAFT_JSON_SCHEMA`) as structured output. Use the evidence JSON from any proposal (`GET /api/proposals/:id` → `evidence`) as the user turn. Iterate, then paste the improved instruction back into the `.md` file. The server loads it at startup.
 
 The automated checks never call Gemini. They use `FakeDrafter` and a stubbed SDK client ([`test/gemini.test.ts`](apps/server/test/gemini.test.ts)).
@@ -183,7 +190,7 @@ The automated checks never call Gemini. They use `FakeDrafter` and a stubbed SDK
 
 | Problem | What happens |
 |---|---|
-| Busy, over its limit or too slow | Up to 3 tries within 45 seconds, then the offline template, labelled as such |
+| Busy, over its limit or too slow | Up to 3 tries within 45 seconds, switching between the main and backup model, then the offline template, labelled as such |
 | Wrong key, wrong model name or a rejected request | Stops at once and says what to fix. No draft |
 | A draft with a number MarginLoop didn't compute | One more try with the problems listed, then `needs_revision` |
 

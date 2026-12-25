@@ -11,7 +11,7 @@ RUN npm run build
 
 FROM node:22-slim
 WORKDIR /app
-ENV NODE_ENV=production MARGINLOOP_ROOT=/app PORT=8080 STORE=firestore
+ENV NODE_ENV=production MARGINLOOP_ROOT=/app HOST=0.0.0.0 PORT=8080 STORE=firestore
 COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/
 COPY apps/server/package.json apps/server/

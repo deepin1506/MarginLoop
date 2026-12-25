@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { ApiError } from "@google/genai";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
+import { loadConfig } from "../src/config";
 import { FakeDrafter } from "../src/drafter/fake";
 import { FallbackDrafter } from "../src/drafter/fallback";
 import { GeminiDrafter, type GenerateContentClient } from "../src/drafter/gemini";
@@ -21,7 +22,8 @@ const quota = (retryDelay?: string) => apiError(429, "quota", retryDelay ? [{ "@
 type Reply = string | Error;
 
 /** Gemini behind a stub that replays `replies` (the last one repeats), with a clock that never really waits. */
-async function setup(...replies: Reply[]) {
+const setup = (...replies: Reply[]) => setupWith(undefined, ...replies);
+async function setupWith(backupModel: string | undefined, ...replies: Reply[]) {
   const waits: number[] = [];
   const logs: TryLog[] = [];
   let calls = 0;
@@ -34,7 +36,7 @@ async function setup(...replies: Reply[]) {
       return { text: r, modelVersion: "gemini-test-001", usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 200 } };
     },
   } as unknown as GenerateContentClient;
-  const gemini = new GeminiDrafter("secret-key", "gemini-test", "sys", { client, clock, log: (l) => logs.push(l) });
+  const gemini = new GeminiDrafter("secret-key", "gemini-test", "sys", { client, clock, backupModel, log: (l) => logs.push(l) });
   const store = new MemoryStore();
   const app = await buildApp({ engine, store, drafter: new FallbackDrafter(gemini, new FakeDrafter()) });
   const propose = async () => {
@@ -123,6 +125,28 @@ describe("Gemini retries and fallback", () => {
       { attempt: 2, outcome: "ok", inputTokens: 900, outputTokens: 200 },
     ]);
     expect(JSON.stringify(t.logs)).not.toMatch(/secret-key|Evidence/);
+  });
+
+  it("tries the backup Gemini model before going offline, without waiting out the first one's limit", async () => {
+    const t = await setupWith("gemini-backup", quota("60s"), good);
+    const { body } = await t.propose();
+    expect(body.drafter.kind).toBe("gemini");
+    expect(t.logs.map((l) => l.model)).toEqual(["gemini-test", "gemini-backup"]);
+    expect(t.waits).toEqual([500]);
+  });
+
+  it("asks for low thinking and sends no temperature", async () => {
+    let config: Record<string, unknown> = {};
+    const client = { generateContent: async (r: { config: typeof config }) => ((config = r.config), { text: good }) } as unknown as GenerateContentClient;
+    await new GeminiDrafter("k", "m", "sys", { client }).draft(buildEvidence(engine));
+    expect(config.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
+    expect(config).not.toHaveProperty("temperature");
+  });
+
+  it("only listens beyond this computer when there's a passcode", () => {
+    expect(loadConfig({}).host).toBe("127.0.0.1");
+    expect(loadConfig({ APP_PASSCODE: "correct-horse-mug" }).host).toBe("0.0.0.0");
+    expect(() => loadConfig({ GEMINI_THINKING: "loads" })).toThrow(/GEMINI_THINKING/);
   });
 
   it("reads a retry delay from an escaped error body", () => {

@@ -1,4 +1,5 @@
 import { join, resolve } from "node:path";
+import { THINKING_LEVELS, type Thinking } from "./llm/gemini-json";
 
 const ROOT = resolve(import.meta.dirname, "..", "..", "..");
 
@@ -14,6 +15,8 @@ export interface Config {
   drafter: "auto" | "gemini" | "fake";
   geminiApiKey?: string;
   geminiModel: string;
+  geminiBackupModel?: string;
+  geminiThinking: Thinking;
   mcp: { allowedHosts: string[]; apiKey?: string };
   passcode?: string;
 }
@@ -24,9 +27,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const passcode = env.APP_PASSCODE?.trim() || undefined;
   // Cloud Run sets K_SERVICE. Never put an app there that anyone could approve tickets in.
   if (env.K_SERVICE && !passcode) throw new Error("Set APP_PASSCODE before running on Cloud Run");
+  const thinking = (env.GEMINI_THINKING || "low") as Thinking;
+  if (!THINKING_LEVELS.includes(thinking)) throw new Error(`GEMINI_THINKING must be one of ${THINKING_LEVELS.join(", ")}`);
   return {
     port: Number(env.PORT ?? 8080),
-    host: env.HOST ?? "0.0.0.0",
+    // Without a passcode, only this computer can open the app. Otherwise anyone on the same Wi-Fi could.
+    host: env.HOST ?? (passcode ? "0.0.0.0" : "127.0.0.1"),
     fixturesDir: env.FIXTURES_DIR ?? join(root, "fixtures"),
     promptsDir: env.PROMPTS_DIR ?? join(root, "prompts"),
     webDist: env.WEB_DIST ?? join(root, "apps", "web", "dist"),
@@ -36,7 +42,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     drafter: (env.DRAFTER as Config["drafter"]) ?? "auto",
     // On Cloud Run, inject with: --set-secrets GEMINI_API_KEY=gemini-api-key:latest (Secret Manager).
     geminiApiKey: env.GEMINI_API_KEY || undefined,
-    geminiModel: env.GEMINI_MODEL ?? "gemini-3.6-flash",
+    geminiModel: env.GEMINI_MODEL || "gemini-helium",
+    geminiBackupModel: env.GEMINI_BACKUP_MODEL ?? "gemini-4-hydrogen",
+    geminiThinking: thinking,
     mcp: {
       // Hostnames that may call /mcp besides localhost, e.g. the Cloud Run hostname. Comma-separated.
       allowedHosts: (env.MCP_ALLOWED_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),
