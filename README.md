@@ -35,7 +35,7 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 149 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools) |
+| `npm test` | 152 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
@@ -236,7 +236,7 @@ Browsers can't wait that long on one request: Safari dropped a live draft after 
 
 | Problem | What happens |
 |---|---|
-| Busy, over its limit or too slow | Up to 3 tries, switching between the main and backup model, within 3 minutes for a ticket and 45 seconds for columns. After that, the offline draft stays, or columns are matched by name |
+| Busy, over its limit or too slow | Up to 6 tries within 3 minutes for a ticket, and 3 within 45 seconds for columns, switching between the main and backup model. A model that never answers is skipped after that. After that, the offline draft stays, or columns are matched by name |
 | Wrong key, wrong model name or a rejected request | Stops at once and says what to fix. No draft |
 | A draft with a number MarginLoop didn't compute, or wording the second check stops | One more try with the problems listed, then `needs_revision` |
 | The second check can't answer | Up to 3 tries within 20 seconds. Then the draft is shown, marked as not checked |

@@ -14,6 +14,7 @@ export interface GeminiOptions {
   thinking?: Thinking;
   client?: GenerateContentClient;
   timeoutMs?: number;
+  maxTries?: number;
   clock?: RetryClock;
   log?: (entry: TryLog) => void;
 }
@@ -62,6 +63,7 @@ export class GeminiJson {
         models: this.models,
         deadline: req.deadline,
         perTryMs: this.opts.timeoutMs,
+        maxTries: this.opts.maxTries,
         clock: this.opts.clock,
         log: this.opts.log,
         usage: (r: Awaited<ReturnType<GenerateContentClient["generateContent"]>>) => ({

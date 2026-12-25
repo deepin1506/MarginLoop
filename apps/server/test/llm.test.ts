@@ -9,7 +9,7 @@ import { GeminiDrafter, type GenerateContentClient } from "../src/drafter/gemini
 import { Engine } from "../src/engine";
 import { buildEvidence } from "../src/evidence";
 import { toLlmError } from "../src/llm/errors";
-import type { RetryClock, TryLog } from "../src/llm/retry";
+import { TICKET_MAX_TRIES, TICKET_PER_TRY_MS, TICKET_TOTAL_MS, withRetries, type RetryClock, type TryLog } from "../src/llm/retry";
 import { MemoryStore } from "../src/store/memory";
 
 const engine = new Engine(join(import.meta.dirname, "..", "..", "..", "fixtures"));
@@ -47,6 +47,48 @@ async function setupWith(backupModel: string | undefined, ...replies: Reply[]) {
     app.inject({ method: "POST", url: `/api/proposals/${id}/approve`, payload: { draftHash } });
   return { propose, approve, store, waits, logs, calls: () => calls };
 }
+
+describe("a ticket's 3 minutes", () => {
+  /** Each step is one try: how long it takes, then an error or an answer. The last one repeats. */
+  async function play(...steps: { ms: number; error?: Error }[]) {
+    let time = 0;
+    const asked: string[] = [];
+    const clock: RetryClock = { now: () => time, random: () => 0.5, sleep: async (ms) => void (time += ms) };
+    const result = await withRetries(
+      async (_signal, model) => {
+        const step = steps[Math.min(asked.length, steps.length - 1)]!;
+        asked.push(model);
+        time += step.ms;
+        if (step.error) throw step.error;
+        return "draft";
+      },
+      { models: ["main", "backup"], clock, deadline: TICKET_TOTAL_MS, perTryMs: TICKET_PER_TRY_MS, maxTries: TICKET_MAX_TRIES },
+    ).catch((e: Error) => e.message);
+    return { result, asked, time };
+  }
+  const busy = (ms: number) => ({ ms, error: apiError(503) });
+  const silent = { ms: 90_000, error: new DOMException("late", "TimeoutError") };
+
+  it("keeps going where the live site gave up on 25 December, without asking the silent model again", async () => {
+    const t = await play(busy(1_213), silent, busy(7_222), busy(1_000), { ms: 13_000 });
+    expect(t.result).toBe("draft");
+    expect(t.asked).toEqual(["main", "backup", "main", "main", "main"]);
+    expect(t.time).toBeLessThan(TICKET_TOTAL_MS);
+  });
+
+  it("spreads its tries out when both models are busy", async () => {
+    const t = await play(busy(1_000));
+    expect(t.result).toMatch(/busy/);
+    expect(t.asked).toEqual(["main", "backup", "main", "backup", "main", "backup"]);
+    expect(t.time).toBeGreaterThan(35_000);
+  });
+
+  it("never runs past its time, even when nothing answers", async () => {
+    const t = await play(silent);
+    expect(t.asked).toEqual(["main", "backup"]);
+    expect(t.time).toBeLessThanOrEqual(TICKET_TOTAL_MS + 1_000);
+  });
+});
 
 describe("Gemini retries and fallback", () => {
   it("tries again after a 503 and keeps the Gemini draft", async () => {

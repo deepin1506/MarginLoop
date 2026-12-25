@@ -8,7 +8,7 @@ import { loadPrompt, loadSystemInstruction } from "./drafter/prompt";
 import type { Drafter } from "./drafter/types";
 import { Engine } from "./engine";
 import { GeminiJson, type GeminiOptions } from "./llm/gemini-json";
-import { TICKET_PER_TRY_MS, type TryLog } from "./llm/retry";
+import { TICKET_MAX_TRIES, TICKET_PER_TRY_MS, type TryLog } from "./llm/retry";
 import { createFirestoreStore } from "./store/firestore";
 import { MemoryStore } from "./store/memory";
 import type { Store } from "./store/types";
@@ -40,7 +40,7 @@ function makeMapper(cfg: Config): SheetMapper {
 function makeDrafter(cfg: Config): Drafter {
   const key = geminiKey(cfg);
   if (!key) return new FakeDrafter();
-  const opts = { ...geminiOptions(cfg), timeoutMs: TICKET_PER_TRY_MS };
+  const opts = { ...geminiOptions(cfg), timeoutMs: TICKET_PER_TRY_MS, maxTries: TICKET_MAX_TRIES };
   return new FallbackDrafter(new GeminiDrafter(key, cfg.geminiModel, loadSystemInstruction(cfg.promptsDir), opts), new FakeDrafter());
 }
 
