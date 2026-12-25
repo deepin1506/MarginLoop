@@ -2,7 +2,7 @@
 // that repo was not reachable, so this follows the same pattern from scratch: show the draft, its
 // evidence and the checks it passed, then let a human approve or reject.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { inr } from "../format";
 import type { AllowedFigure, ApproveResult, Health, Proposal, Ticket } from "../types";
@@ -12,6 +12,15 @@ interface Props {
   ticket: Ticket | null;
   onTicket: (t: Ticket) => void;
   defaultApprover: string;
+}
+
+/** Gemini's own version, written while the seller reads the offline draft. */
+type GeminiVersion = { state: "writing" } | { state: "ready"; proposal: Proposal } | { state: "failed"; why: string };
+
+function toGeminiVersion(p: Proposal): GeminiVersion {
+  if (p.status === "needs_revision") return { state: "failed", why: "Gemini's version didn't pass the checks, so it isn't shown. You can still use this draft." };
+  if (p.drafter.kind !== "gemini") return { state: "failed", why: p.notice ?? "Gemini didn't answer, so this draft uses the offline template." };
+  return { state: "ready", proposal: p };
 }
 
 function fmtFigure(f: AllowedFigure): string {
@@ -26,6 +35,24 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
   const [error, setError] = useState<string | null>(null);
   const [approver, setApprover] = useState(defaultApprover);
   const [approvals, setApprovals] = useState<ApproveResult[]>([]);
+  const [gemini, setGemini] = useState<GeminiVersion | null>(null);
+  const waitingFor = useRef(0); // goes up when an older Gemini answer no longer matters
+
+  const stopWaiting = () => {
+    waitingFor.current++;
+    setGemini(null);
+  };
+  useEffect(() => () => void waitingFor.current++, []);
+
+  const askGemini = () => {
+    const id = ++waitingFor.current;
+    const settle = (v: GeminiVersion) => id === waitingFor.current && setGemini(v);
+    setGemini({ state: "writing" });
+    api.post<Proposal>("/api/proposals").then(
+      (p) => settle(toGeminiVersion(p)),
+      (e: Error) => settle({ state: "failed", why: `${e.message} You can still use this draft.` }),
+    );
+  };
 
   const run = async <T,>(label: string, fn: () => Promise<T>) => {
     setBusy(label);
@@ -42,7 +69,9 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
   const draft = () =>
     run("draft", async () => {
       setApprovals([]);
-      setProposal(await api.post<Proposal>("/api/proposals"));
+      stopWaiting();
+      setProposal(await api.post<Proposal>("/api/proposals", { offline: true }));
+      if (health?.drafter.kind === "gemini") askGemini();
     });
 
   const approve = () =>
@@ -53,11 +82,15 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
       });
       setApprovals((a) => [...a, res]);
       setProposal((p) => (p ? { ...p, status: "approved", ticketId: res.ticket.ticketId } : p));
+      stopWaiting();
       onTicket(res.ticket);
     });
 
   const reject = () =>
-    run("reject", async () => setProposal(await api.post<Proposal>(`/api/proposals/${proposal!.proposalId}/reject`, { reason: "Seller declined" })));
+    run("reject", async () => {
+      setProposal(await api.post<Proposal>(`/api/proposals/${proposal!.proposalId}/reject`, { reason: "Seller declined" }));
+      stopWaiting();
+    });
 
   const drafterLabel = (d: { kind: string; model: string }) => (d.kind === "gemini" ? `Gemini · ${d.model}` : "Offline template");
   const figures = new Map(proposal?.evidence.allowedFigures.map((f) => [f.key, f]));
@@ -81,9 +114,6 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
           {busy === "draft" ? "Drafting…" : "Draft trial proposal"}
         </button>
       )}
-      {busy === "draft" && health?.drafter.kind === "gemini" && (
-        <p className="muted" role="status">Gemini is writing your proposal. This can take up to a minute.</p>
-      )}
       {error && <p className="badge bad" role="alert">{error}</p>}
 
       {proposal && (
@@ -97,6 +127,25 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
           </div>
 
           {proposal.notice && <p className="badge warn">{proposal.notice}</p>}
+
+          {gemini?.state === "writing" && (
+            <p className="badge info" role="status">Gemini is writing its own version. This can take a minute or two. You can approve this draft now, or wait.</p>
+          )}
+          {gemini?.state === "ready" && (
+            <div className="badge ok gemini-ready" role="status">
+              <span>Gemini's version is ready and passed the checks.</span>
+              <button
+                onClick={() => {
+                  setProposal(gemini.proposal);
+                  stopWaiting();
+                }}
+                disabled={!!busy}
+              >
+                Show Gemini's version
+              </button>
+            </div>
+          )}
+          {gemini?.state === "failed" && <p className="badge warn" role="status">{gemini.why}</p>}
 
           {proposal.status === "needs_revision" && (
             <div className="badge bad">
@@ -174,7 +223,7 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
                 {busy === "approve" ? "Creating ticket…" : "Approve & create ticket"}
               </button>
               <button onClick={reject} disabled={!!busy}>Reject</button>
-              <button onClick={draft} disabled={!!busy}>Regenerate</button>
+              <button onClick={draft} disabled={!!busy || gemini?.state === "writing"}>Regenerate</button>
             </div>
           )}
           {proposal.status === "needs_revision" && (

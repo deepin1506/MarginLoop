@@ -94,7 +94,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get("/api/forecast", async (req) => dataset(req).engine.forecast);
 
   // 3. Draft, preview and approve a ticket.
-  app.post("/api/proposals", async (req, reply) => reply.status(201).send(await dataset(req).workflow.createProposal()));
+  app.post<{ Body: { offline?: boolean } | null }>("/api/proposals", async (req, reply) =>
+    reply.status(201).send(await dataset(req).workflow.createProposal({ offline: req.body?.offline === true })),
+  );
   app.get<{ Params: { id: string } }>("/api/proposals/:id", async (req) => dataset(req).workflow.getProposal(req.params.id));
   app.post<{ Params: { id: string }; Body: { draftHash?: string; approvedBy?: string } }>(
     "/api/proposals/:id/approve",

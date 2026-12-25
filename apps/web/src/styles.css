@@ -134,6 +134,8 @@ button.link { border: 0; background: none; color: var(--accent); padding: 2px 0;
 select, input { border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); padding: 6px 8px; border-radius: 6px; }
 
 .badge { display: block; border-radius: 8px; padding: 8px 12px; font-size: 14px; margin: 10px 0; }
+.badge.info { background: var(--tint); }
+.badge.gemini-ready { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .badge.ok { background: rgba(10, 172, 35, 0.1); }
 .badge.warn { background: rgba(251, 179, 21, 0.16); }
 .badge.bad { background: rgba(220, 60, 61, 0.1); }

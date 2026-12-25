@@ -6,6 +6,9 @@ import { LlmError, toLlmError, type LlmErrorKind } from "./errors";
 export const MAX_TRIES = 3;
 export const PER_TRY_MS = 20_000;
 export const TOTAL_MS = 45_000;
+/** Tickets get longer: the seller already has the offline draft to read, and Gemini 4 can queue for about a minute. */
+export const TICKET_PER_TRY_MS = 90_000;
+export const TICKET_TOTAL_MS = 180_000;
 export const MAX_SERVER_WAIT_MS = 10_000;
 
 /** One line per try. Never holds the key, the prompt or the answer. */

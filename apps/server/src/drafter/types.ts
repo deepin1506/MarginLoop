@@ -45,7 +45,11 @@ export const TicketDraftSchema = z.object({
 });
 export type TicketDraft = z.infer<typeof TicketDraftSchema>;
 
-/** Hand-written JSON Schema in the subset Gemini's responseJsonSchema accepts. */
+/**
+ * Hand-written JSON Schema in the subset Gemini's responseJsonSchema accepts.
+ * List lengths are in the descriptions: requests with minItems/maxItems were the slowest in live tests.
+ * TicketDraftSchema above still enforces them.
+ */
 export const TICKET_DRAFT_JSON_SCHEMA = {
   type: "object",
   properties: {
@@ -53,24 +57,20 @@ export const TICKET_DRAFT_JSON_SCHEMA = {
     problem: { type: "string", description: "What happened to profit per order and why, using only allowed figures." },
     proposal: { type: "string", description: "The smaller-box trial: which orders, which box, for how long." },
     expected_impact: { type: "string", description: "Projected savings per order and the success target." },
-    risks: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 3 },
+    risks: { type: "array", items: { type: "string" }, description: "1 to 3 short risks." },
     cited_order_ids: {
       type: "array",
       items: { type: "string" },
-      minItems: 3,
-      maxItems: 10,
-      description: "Order IDs from source_orders that support the proposal.",
+      description: "3 to 10 order IDs from source_orders that support the proposal.",
     },
     figures_used: {
       type: "array",
-      description: "Every figure quoted in the text, by key from allowed_figures, with its exact value.",
+      description: "The 2 to 12 figures quoted in the text, by key from allowed_figures, with their exact values. Never more than 12.",
       items: {
         type: "object",
         properties: { key: { type: "string" }, value: { type: "number" } },
         required: ["key", "value"],
       },
-      minItems: 2,
-      maxItems: 12,
     },
   },
   required: ["title", "problem", "proposal", "expected_impact", "risks", "cited_order_ids", "figures_used"],

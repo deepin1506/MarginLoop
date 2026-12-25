@@ -249,7 +249,7 @@ export function UploadPanel({ onDone, onCancel }: { onDone: (datasetId: string) 
         })}
       </div>
 
-      {first && !suggestion && !problem && <p className="muted" role="status">Matching your columns. This can take up to a minute…</p>}
+      {first && !suggestion && !problem && <p className="muted" role="status">Matching your columns. This can take up to 45 seconds…</p>}
 
       {first && suggestion && mapping && options && (
         <>

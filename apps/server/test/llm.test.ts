@@ -39,11 +39,13 @@ async function setupWith(backupModel: string | undefined, ...replies: Reply[]) {
   const gemini = new GeminiDrafter("secret-key", "gemini-test", "sys", { client, clock, backupModel, log: (l) => logs.push(l) });
   const store = new MemoryStore();
   const app = await buildApp({ engine, store, drafter: new FallbackDrafter(gemini, new FakeDrafter()) });
-  const propose = async () => {
-    const res = await app.inject({ method: "POST", url: "/api/proposals" });
+  const propose = async (payload?: object) => {
+    const res = await app.inject({ method: "POST", url: "/api/proposals", payload });
     return { status: res.statusCode, body: res.json() };
   };
-  return { propose, waits, logs, calls: () => calls };
+  const approve = (id: string, draftHash: string) =>
+    app.inject({ method: "POST", url: `/api/proposals/${id}/approve`, payload: { draftHash } });
+  return { propose, approve, store, waits, logs, calls: () => calls };
 }
 
 describe("Gemini retries and fallback", () => {
@@ -133,6 +135,30 @@ describe("Gemini retries and fallback", () => {
     expect(body.drafter.kind).toBe("gemini");
     expect(t.logs.map((l) => l.model)).toEqual(["gemini-test", "gemini-backup"]);
     expect(t.waits).toEqual([500]);
+  });
+
+  it("gives an offline draft at once, without calling Gemini", async () => {
+    const t = await setup(good);
+    const { status, body } = await t.propose({ offline: true });
+    expect(status).toBe(201);
+    expect(t.calls()).toBe(0);
+    expect(body).toMatchObject({ status: "awaiting_approval", drafter: { kind: "fake" } });
+  });
+
+  it("keeps the offline draft and Gemini's apart: each hash approves only its own, and there's one ticket", async () => {
+    const t = await setup(JSON.stringify({ ...JSON.parse(good), title: "Try the smaller box for two-unit orders" }));
+    const quick = (await t.propose({ offline: true })).body;
+    const gemini = (await t.propose()).body;
+    expect(gemini.proposalId).not.toBe(quick.proposalId);
+    expect(gemini.draftHash).not.toBe(quick.draftHash);
+
+    expect((await t.approve(gemini.proposalId, quick.draftHash)).statusCode).toBe(409);
+    expect(await t.store.listTickets()).toEqual([]);
+
+    const first = await t.approve(gemini.proposalId, gemini.draftHash);
+    expect(first.json().ticket.title).toBe("Try the smaller box for two-unit orders");
+    expect((await t.approve(quick.proposalId, quick.draftHash)).json()).toMatchObject({ created: false, ticket: { proposalId: gemini.proposalId } });
+    expect(await t.store.listTickets()).toHaveLength(1);
   });
 
   it("asks for low thinking and sends no temperature", async () => {

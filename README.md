@@ -35,7 +35,7 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 92 automated checks (core math, API workflow, sign-in, sheet upload, Gemini retries, MCP tools) |
+| `npm test` | 94 automated checks (core math, API workflow, sign-in, sheet upload, Gemini retries, MCP tools) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
@@ -180,18 +180,24 @@ The receipt is a fingerprint, **not a signature**. The proof is that MarginLoop 
 
    | Setting | Default | What it does |
    |---|---|---|
-   | `GEMINI_MODEL` | `gemini-helium` | Tried first |
-   | `GEMINI_BACKUP_MODEL` | `gemini-4-hydrogen` | Tried next when the first is busy, over its limit or too slow. Empty turns it off |
+   | `GEMINI_MODEL` | `gemini-helium` | Tried first for tickets |
+   | `GEMINI_BACKUP_MODEL` | `gemini-4-hydrogen` | Tried first for matching columns, and next for tickets. Empty turns it off |
    | `GEMINI_THINKING` | `low` | Gemini 4 thinks at `high` by default, which is slow. Code checks every figure, so `low` is enough |
 3. **Refine the prompt in AI Studio.** Paste [`prompts/ticket-draft.system.md`](prompts/ticket-draft.system.md) as the system instruction. Paste the JSON schema from [`drafter/types.ts`](apps/server/src/drafter/types.ts) (`TICKET_DRAFT_JSON_SCHEMA`) as structured output. Use the evidence JSON from any proposal (`GET /api/proposals/:id` → `evidence`) as the user turn. Iterate, then paste the improved instruction back into the `.md` file. The server loads it at startup.
 
 The automated checks never call Gemini. They use `FakeDrafter` and a stubbed SDK client ([`test/gemini.test.ts`](apps/server/test/gemini.test.ts)).
 
+### Nobody waits for Gemini
+
+On the free tier, Gemini 4 often queues requests. On 25 December 2026, the first words of a ticket took from 7 seconds to over a minute to arrive, and writing the rest took about 3 more.
+
+So the seller gets an offline draft at once, while Gemini writes its own version. When that passes the checks, a **Show Gemini's version** button appears. The text never changes by itself. Each version is a separate proposal with its own hash, so approving one never approves the other, and there's still one ticket per trial.
+
 ### When Gemini fails
 
 | Problem | What happens |
 |---|---|
-| Busy, over its limit or too slow | Up to 3 tries within 45 seconds, switching between the main and backup model, then the offline template, labelled as such |
+| Busy, over its limit or too slow | Up to 3 tries, switching between the main and backup model, within 3 minutes for a ticket and 45 seconds for columns. After that, the offline draft stays, or columns are matched by name |
 | Wrong key, wrong model name or a rejected request | Stops at once and says what to fix. No draft |
 | A draft with a number MarginLoop didn't compute | One more try with the problems listed, then `needs_revision` |
 
@@ -213,6 +219,7 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | POST | `/api/uploads/suggest`, `/api/uploads/inspect` | Suggested columns; values that need a meaning |
 | POST | `/api/uploads` | The confirmed columns and answers → `datasetId` |
 | GET | `/api/dataset` | What the seller typed, and how the sheets were read |
+| POST | `/api/proposals` with `{"offline": true}` | A draft at once, without Gemini |
 | POST | `/api/proposals` | Draft + guardrails → `awaiting_approval` or `needs_revision` |
 | POST | `/api/proposals/:id/approve` | `{ draftHash, approvedBy }` → `201` created / `200` existing |
 | POST | `/api/proposals/:id/reject` | |

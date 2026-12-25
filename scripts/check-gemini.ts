@@ -15,7 +15,7 @@ import { readSheet } from "../apps/server/src/upload/read-sheet";
 import { readFileSync } from "node:fs";
 
 const ROOT = join(import.meta.dirname, "..");
-const PATIENCE_MS = 60_000;
+const PATIENCE_MS = 90_000; // as long as the app waits for one ticket
 
 const apiKey = process.env.GEMINI_API_KEY;
 if (!apiKey) {
