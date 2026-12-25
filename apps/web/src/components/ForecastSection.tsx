@@ -4,7 +4,7 @@ import type { BoxForecast } from "../types";
 
 const LABELS = { shipping: "Forward shipping", packaging: "Packaging", returns: "Returns (reverse shipping)" } as const;
 
-export function ForecastSection({ forecast: f }: { forecast: BoxForecast }) {
+export function ForecastSection({ forecast: f, isUpload }: { forecast: BoxForecast; isUpload: boolean }) {
   const [limit, setLimit] = useState(10);
   const rows = [...f.rows].sort((a, b) => b.saving - a.saving || a.orderId.localeCompare(b.orderId));
   const calibrated = f.calibration.matched === f.calibration.checked;
@@ -29,9 +29,9 @@ export function ForecastSection({ forecast: f }: { forecast: BoxForecast }) {
           <div className="tile-sub">on {count(f.eligibleOrders)} eligible orders</div>
         </div>
         <div className="tile">
-          <div className="tile-label">On last month's eligible orders</div>
+          <div className="tile-label">On the later month's eligible orders</div>
           <div className="tile-value">{inr(f.periodSavings, true)}</div>
-          <div className="tile-sub">{count(f.excluded.length)} multi-unit orders excluded</div>
+          <div className="tile-sub">{count(f.excluded.length)} orders excluded</div>
         </div>
         <div className="tile">
           <div className="tile-label">Success target</div>
@@ -69,7 +69,13 @@ export function ForecastSection({ forecast: f }: { forecast: BoxForecast }) {
 
       <p className={`badge ${calibrated ? "ok" : "warn"}`}>
         {calibrated ? "✓" : "!"} Calibration: {f.calibration.note}
+        {!calibrated && " The forecast uses sample rates that don't match these real fees, so treat the savings as a rough guide."}
       </p>
+      {isUpload && (
+        <p className="muted small">
+          {f.fromBox.boxCode} and {f.toBox.boxCode} are MarginLoop's sample boxes. Check that your product fits {f.toBox.lengthCm}×{f.toBox.widthCm}×{f.toBox.heightCm} cm before you try this.
+        </p>
+      )}
 
       <h3>Assumptions</h3>
       <ul className="assumptions">

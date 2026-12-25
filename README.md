@@ -4,7 +4,7 @@
 
 MarginLoop is a prototype for small Indian marketplace sellers. It breaks a drop in profit per order into cost components, forecasts a fix, drafts a trial ticket with Gemini that a human approves, then checks the later settlement to see whether the fix worked.
 
-Built for Gemini 4 Sprints · Open Innovation / AI for India. **All data is synthetic.**
+Built for Gemini 4 Sprints · Open Innovation / AI for India. **All data in this repo is synthetic.**
 
 > **Relation to Drilldown and TriageAgent.** The spec asked to reuse code from these two repos. They
 > are private and weren't accessible when this was built, so MarginLoop was written from scratch at
@@ -35,9 +35,10 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 58 automated checks (core math, API workflow, sign-in, MCP tools, Gemini test double) |
+| `npm test` | 89 automated checks (core math, API workflow, sign-in, sheet upload, Gemini retries, MCP tools) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
+| `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
 | `npm run demo:reset` | Delete local tickets/proposals (`.data/store.json`) for a fresh demo |
 | `npm run mcp` | Start the MCP server on stdio. AI apps normally start it themselves |
 | `npm run gemini:models` | List models your `GEMINI_API_KEY` can call |
@@ -87,6 +88,23 @@ Out of scope: GST on fees, TCS/TDS, payment-gateway and storage fees.
 | Retry | [`workflow.ts`](apps/server/src/workflow.ts) | One retry that feeds guardrail issues back to the model. Still failing → `needs_revision`, which can't be approved |
 | Approval binds to preview | `workflow.ts` | The approve call must echo the `draftHash` the seller saw, else `409` |
 | Idempotent ticket | `workflow.ts`, [`store/`](apps/server/src/store) | Ticket ID = hash of the trial key (seller, SKU, box change, start date), created with atomic create-if-absent. Retries, double clicks, concurrent requests and a second proposal for the same trial all return the same ticket |
+
+## Use your own sheets
+
+Press **Use your own sheets** and upload two months of order and payout data as `.xlsx` or `.csv`, up to 5 MB and 20,000 rows each. To try it, use the two files in [`fixtures/upload-samples`](fixtures/upload-samples) with a unit cost of ₹150. They give the demo's own numbers.
+
+```
+sheet → code reads it → Gemini suggests which column is which → seller confirms
+      → code writes MarginLoop's CSV format → same validation → same math
+```
+
+- **Gemini never supplies a number.** It sees column names and up to 5 sample values per column. Columns that look like names, phones, emails, addresses or tax IDs are sent without samples. That filter works on patterns, so it can miss unusual ones.
+- **Without Gemini,** columns are matched by name, and the screen says so.
+- **Nothing is guessed.** The seller types the unit cost and anything else the sheet lacks. Those answers are listed beside the results. A missing delivery zone stops the upload.
+- **Bad rows are reported, never dropped.** If one payout doesn't equal the sale minus the refund and fees, nothing is calculated.
+- **Uploads stay separate and aren't saved.** Each gets a random ID and its own in-memory data and tickets. The server keeps the latest 20 and loses them on restart.
+
+Limits: one product at a time, one row per order, and no GST, TCS or TDS yet, so many real settlement sheets will be refused. The forecast uses sample boxes and sample shipping rates, and warns when they don't match the seller's fees. Verify works only for the demo seller. The MCP tools also stay on the demo data.
 
 ## MCP server: MarginLoop as tools for other agents
 
@@ -161,7 +179,19 @@ The receipt is a fingerprint, **not a signature**. The proof is that MarginLoop 
 
 The automated checks never call Gemini. They use `FakeDrafter` and a stubbed SDK client ([`test/gemini.test.ts`](apps/server/test/gemini.test.ts)).
 
+### When Gemini fails
+
+| Problem | What happens |
+|---|---|
+| Busy, over its limit or too slow | Up to 3 tries within 45 seconds, then the offline template, labelled as such |
+| Wrong key, wrong model name or a rejected request | Stops at once and says what to fix. No draft |
+| A draft with a number MarginLoop didn't compute | One more try with the problems listed, then `needs_revision` |
+
+Every try is logged with its result, wait, model and token counts, never the key or the prompt.
+
 ## API
+
+Requests are about the demo seller unless they carry an `x-dataset-id` header with an upload's ID.
 
 | Method | Path | |
 |---|---|---|
@@ -171,6 +201,10 @@ The automated checks never call Gemini. They use `FakeDrafter` and a stubbed SDK
 | GET | `/api/forecast` | Smaller-box forecast, assumptions, target, replayed orders |
 | GET, POST | `/api/session` | Whether you're signed in; sign in with `{ passcode }` |
 | POST | `/api/session/sign-out` | |
+| POST | `/api/uploads/files` | One file as raw bytes, with its name in `x-file-name` |
+| POST | `/api/uploads/suggest`, `/api/uploads/inspect` | Suggested columns; values that need a meaning |
+| POST | `/api/uploads` | The confirmed columns and answers → `datasetId` |
+| GET | `/api/dataset` | What the seller typed, and how the sheets were read |
 | POST | `/api/proposals` | Draft + guardrails → `awaiting_approval` or `needs_revision` |
 | POST | `/api/proposals/:id/approve` | `{ draftHash, approvedBy }` → `201` created / `200` existing |
 | POST | `/api/proposals/:id/reject` | |
@@ -207,7 +241,7 @@ openssl rand -base64 18 | tr -d '\n' | gcloud secrets create app-passcode --data
 ```
 
 ```bash
-gcloud run deploy marginloop --source . --region asia-south1 --set-env-vars STORE=firestore,GEMINI_MODEL=<model> --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest
+gcloud run deploy marginloop --source . --region asia-south1 --max-instances 1 --set-env-vars STORE=firestore,GEMINI_MODEL=<model> --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest
 ```
 
 Before that's done:
@@ -218,5 +252,6 @@ Before that's done:
 - [ ] Make one live Gemini call with a real key and confirm the model ID. Then refine the prompt in AI Studio.
 - [x] Add sign-in for the web app (`APP_PASSCODE`). Real sellers would need their own accounts.
 - [ ] To let other agents call `/mcp` there, store a key as the `mcp-api-key` secret, then add `MCP_API_KEY=mcp-api-key:latest` to `--set-secrets` and the service's hostname as `MCP_ALLOWED_HOSTS`. Until then it answers `403`.
-- [ ] The fixtures are baked into the image and the verify step reads them from disk. Real use needs CSV upload and a settlement-import flow.
+- [ ] Uploads live in one server's memory, so deploy with `--max-instances 1` or they'll vanish between requests.
+- [ ] Verify an uploaded trial against a later sheet. Today only the demo seller has one.
 - [ ] The "internal ticket" is a Firestore document. Connect it to a real tracker if one is needed.

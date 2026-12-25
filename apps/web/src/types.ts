@@ -70,6 +70,13 @@ export interface ApproveResult {
   note: string;
 }
 
+export interface DatasetInfo {
+  kind: "demo" | "upload";
+  told: { label: string; value: string }[];
+  notes: string[];
+  files: string[];
+}
+
 export interface Health {
   ok: boolean;
   store: string;

@@ -11,6 +11,7 @@ interface Props {
   health: Health | null;
   ticket: Ticket | null;
   onTicket: (t: Ticket) => void;
+  defaultApprover: string;
 }
 
 function fmtFigure(f: AllowedFigure): string {
@@ -19,11 +20,11 @@ function fmtFigure(f: AllowedFigure): string {
   return String(f.value);
 }
 
-export function TicketSection({ health, ticket, onTicket }: Props) {
+export function TicketSection({ health, ticket, onTicket, defaultApprover }: Props) {
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [approver, setApprover] = useState("Kavita (owner)");
+  const [approver, setApprover] = useState(defaultApprover);
   const [approvals, setApprovals] = useState<ApproveResult[]>([]);
 
   const run = async <T,>(label: string, fn: () => Promise<T>) => {
@@ -48,7 +49,7 @@ export function TicketSection({ health, ticket, onTicket }: Props) {
     run("approve", async () => {
       const res = await api.post<ApproveResult>(`/api/proposals/${proposal!.proposalId}/approve`, {
         draftHash: proposal!.draftHash,
-        approvedBy: approver,
+        approvedBy: approver.trim() || undefined,
       });
       setApprovals((a) => [...a, res]);
       setProposal((p) => (p ? { ...p, status: "approved", ticketId: res.ticket.ticketId } : p));
@@ -167,7 +168,7 @@ export function TicketSection({ health, ticket, onTicket }: Props) {
           {proposal.status === "awaiting_approval" && (
             <div className="actions">
               <label>
-                Approved by <input value={approver} onChange={(e) => setApprover(e.target.value)} />
+                Approved by <input value={approver} placeholder="Your name" onChange={(e) => setApprover(e.target.value)} />
               </label>
               <button className="primary" onClick={approve} disabled={!!busy}>
                 {busy === "approve" ? "Creating ticket…" : "Approve & create ticket"}

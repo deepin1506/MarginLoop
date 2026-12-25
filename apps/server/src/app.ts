@@ -124,7 +124,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   if (deps.webDist && existsSync(deps.webDist)) {
     await app.register(fastifyStatic, { root: deps.webDist, wildcard: false });
     app.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith("/api/")) return reply.status(404).send({ error: "Not found" });
+      if (/^\/(api|assets)\//.test(req.url)) return reply.status(404).send({ error: "Not found" });
       return reply.sendFile("index.html");
     });
   }

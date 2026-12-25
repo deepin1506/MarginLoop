@@ -31,22 +31,25 @@ export function AnalyzeSection({ analysis }: { analysis: MarginAnalysis }) {
 
   const ordersChange = a.current.settledOrders / a.baseline.settledOrders - 1;
   const unitsChange = a.current.units / a.baseline.units - 1;
+  const profitChange = a.current.profitPerOrder - a.baseline.profitPerOrder;
+  const fell = profitChange < 0;
+  const reasons = (fell ? a.drivers : [...a.drivers].reverse()).filter((d) => (fell ? d.delta < -0.005 : d.delta > 0.005)).slice(0, 3);
 
   return (
     <section className="card" id="analyze">
       <header className="section-head">
         <span className="step-num">1</span>
         <div>
-          <h2>Why did profit per order fall?</h2>
+          <h2>{fell ? "Why did profit per order fall?" : "How did profit per order change?"}</h2>
           <p className="muted">
-            {a.sku.title} ({a.sku.sku}) · {a.baseline.label} vs {a.current.label} · settled orders only
+            {a.sku.title === a.sku.sku ? a.sku.sku : `${a.sku.title} (${a.sku.sku})`} · {a.baseline.label} vs {a.current.label} · settled orders only
           </p>
         </div>
       </header>
 
       <div className="tiles">
-        <Tile label="Settled orders" before={count(a.baseline.settledOrders)} after={count(a.current.settledOrders)} delta={`+${pct(ordersChange)}`} good />
-        <Tile label="Units sold" before={count(a.baseline.units)} after={count(a.current.units)} delta={`+${pct(unitsChange)}`} good />
+        <Tile label="Settled orders" before={count(a.baseline.settledOrders)} after={count(a.current.settledOrders)} delta={pctSigned(ordersChange)} good />
+        <Tile label="Units sold" before={count(a.baseline.units)} after={count(a.current.units)} delta={pctSigned(unitsChange)} good />
         <Tile
           label="Profit per order"
           before={inr(a.baseline.profitPerOrder)}
@@ -63,10 +66,20 @@ export function AnalyzeSection({ analysis }: { analysis: MarginAnalysis }) {
       </div>
 
       <p className="headline">
-        Sales went up {pct(unitsChange)}, but each order now earns {inr(a.baseline.profitPerOrder - a.current.profitPerOrder)} less.
-        The biggest drags are <b>{a.drivers[0]!.label.toLowerCase()}</b> ({inrSigned(a.drivers[0]!.delta)}),{" "}
-        <b>{a.drivers[1]!.label.toLowerCase()}</b> ({inrSigned(a.drivers[1]!.delta)}) and{" "}
-        <b>{a.drivers[2]!.label.toLowerCase()}</b> ({inrSigned(a.drivers[2]!.delta)}) per order.
+        Sales went {unitsChange >= 0 ? "up" : "down"} {pct(Math.abs(unitsChange))}, {fell === unitsChange > 0 ? "but" : "and"} each order now earns{" "}
+        {inr(Math.abs(profitChange))} {fell ? "less" : "more"}.
+        {reasons.length > 0 && (
+          <>
+            {" "}The biggest {fell ? "drag" : "gain"}{reasons.length > 1 ? "s are" : " is"}{" "}
+            {reasons.map((d, i) => (
+              <span key={d.key}>
+                {i > 0 && (i === reasons.length - 1 ? " and " : ", ")}
+                <b>{d.label.toLowerCase()}</b> ({inrSigned(d.delta)})
+              </span>
+            ))}{" "}
+            per order.
+          </>
+        )}
       </p>
 
       <details className="formula">
@@ -185,6 +198,8 @@ export function AnalyzeSection({ analysis }: { analysis: MarginAnalysis }) {
     </section>
   );
 }
+
+const pctSigned = (n: number) => `${n < 0 ? "−" : "+"}${pct(Math.abs(n))}`;
 
 function Tile(p: { label: string; before: string; after: string; delta: string; good?: boolean; emphasis?: boolean }) {
   const neg = p.delta.startsWith("−");
