@@ -116,15 +116,8 @@ export function DisputeCard({ defaultApprover }: { defaultApprover: string }) {
       {d?.state === "awaiting_approval" && d.proposal && (
         <div className="dispute-review">
           <h3>What TriageAgent wants to file</h3>
-          <blockquote className="agent-quote">
-            <b>{d.proposal.ticket.short_description}</b>
-            <p>{d.proposal.ticket.description}</p>
-          </blockquote>
-          <dl className="facts">
-            <div><dt>Goes to</dt><dd>{d.proposal.team}. {d.proposal.why_this_team}</dd></div>
-            {d.proposal.citations.length > 0 && <div><dt>Help articles used</dt><dd>{[...new Set(d.proposal.citations.map((c) => c.title))].join(", ")}</dd></div>}
-            <div><dt>Checked by MarginLoop</dt><dd>Every order and amount matches what MarginLoop sent. The wording is TriageAgent's, so read it before you approve.</dd></div>
-          </dl>
+          <TicketText p={d.proposal} />
+          <p className="small">Every order and amount matches what MarginLoop sent. The wording is TriageAgent's, so read it before you approve.</p>
           <p className="muted small">This goes into TriageAgent's practice ticket system, not to a real marketplace.</p>
           <div className="actions">
             <label>
@@ -137,10 +130,18 @@ export function DisputeCard({ defaultApprover }: { defaultApprover: string }) {
       )}
 
       {d?.state === "filed" && d.ticket && (
-        <div className="badge ok" role="status">
-          <b>Filed as {d.ticket.number}</b> in TriageAgent's practice system, {d.ticket.assigned ? `with ${d.ticket.team}` : `but not passed to ${d.ticket.team} yet`}. Approved by {d.approvedBy}.
-          No real marketplace was contacted.
-        </div>
+        <>
+          <div className="badge ok" role="status">
+            <b>Filed as {d.ticket.number}</b> in TriageAgent's practice system, {d.ticket.assigned ? `with ${d.ticket.team}` : `but not passed to ${d.ticket.team} yet`}. Approved by {d.approvedBy}.
+            No real marketplace was contacted.
+          </div>
+          {d.proposal && (
+            <details>
+              <summary>Read the ticket</summary>
+              <TicketText p={d.proposal} />
+            </details>
+          )}
+        </>
       )}
       {d?.state === "rejected" && (
         <div className="dispute-next">
@@ -160,7 +161,41 @@ export function DisputeCard({ defaultApprover }: { defaultApprover: string }) {
           {askButton("Check whether it was filed")}
         </div>
       )}
+
+      {d?.history && d.history.length > 1 && (
+        <details>
+          <summary>What happened so far</summary>
+          <ol className="history">
+            {d.history.map((h, i) => (
+              <li key={i}>
+                <time className="muted" dateTime={h.at}>{new Date(h.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</time>
+                <span>{h.text}</span>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+      {d?.link && (
+        <p className="dispute-link">
+          <a href={d.link} target="_blank" rel="noopener noreferrer">See this dispute in TriageAgent</a> <span className="muted small">Opens its own site. If it's asleep, it takes about half a minute.</span>
+        </p>
+      )}
     </section>
+  );
+}
+
+function TicketText({ p }: { p: NonNullable<Dispute["proposal"]> }) {
+  return (
+    <>
+      <blockquote className="agent-quote">
+        <b>{p.ticket.short_description}</b>
+        <p>{p.ticket.description}</p>
+      </blockquote>
+      <dl className="facts">
+        <div><dt>Goes to</dt><dd>{p.team}. {p.why_this_team}</dd></div>
+        {p.citations.length > 0 && <div><dt>Help articles used</dt><dd>{[...new Set(p.citations.map((c) => c.title))].join(", ")}</dd></div>}
+      </dl>
+    </>
   );
 }
 

@@ -49,6 +49,7 @@ const Proposal = z.object({
   kind: z.literal("proposal"),
   practice: z.literal(true),
   proposal_hash: z.string().regex(/^[0-9a-f]{64}$/),
+  view_url: z.string().max(300).optional(), // where the seller can see it in the other agent
   team: z.string().min(2).max(80),
   why_this_team: z.string().min(1).max(400),
   ticket: z.object({ short_description: z.string().min(5).max(160), description: z.string().min(20).max(4000) }),

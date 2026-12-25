@@ -14,6 +14,8 @@ const MAX_BYTES = 256 * 1024;
 const CALL_MS = 20_000;
 /** A free host that has gone to sleep takes about half a minute to answer its first request. */
 export const WAKE_MS = 75_000;
+/** A connection that is refused or dropped is worth trying again for as long as a restart takes. */
+const RESTART_MS = 15_000;
 
 export type AgentErrorKind = "unreachable" | "key" | "card" | "lost" | "answer";
 
@@ -22,8 +24,8 @@ export class AgentError extends Error {
   constructor(
     readonly kind: AgentErrorKind,
     message: string,
-    /** The host answered that the app behind it isn't up yet, so asking again soon makes sense. */
-    readonly starting = false,
+    /** Asking again soon makes sense. starting: the host says its app isn't up yet. dropped: no connection at all. */
+    readonly passing?: "starting" | "dropped",
   ) {
     super(message);
   }
@@ -54,6 +56,7 @@ export interface A2AOptions {
   fetch?: typeof fetch;
   wakeMs?: number;
   wakePauseMs?: number;
+  restartMs?: number;
 }
 
 const cut = (s: unknown, max: number) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -73,6 +76,7 @@ export class A2AAgent {
   private readonly fetchImpl: typeof fetch;
   private readonly wakeMs: number;
   private readonly wakePauseMs: number;
+  private readonly restartMs: number;
   private client?: Promise<{ client: Client; card: CardSummary }>;
 
   constructor(opts: A2AOptions) {
@@ -85,6 +89,7 @@ export class A2AAgent {
     this.fetchImpl = opts.fetch ?? fetch;
     this.wakeMs = opts.wakeMs ?? WAKE_MS;
     this.wakePauseMs = opts.wakePauseMs ?? 2_500;
+    this.restartMs = opts.restartMs ?? RESTART_MS;
   }
 
   /** Reads the card and proves the key works, without starting any work there. */
@@ -100,10 +105,14 @@ export class A2AAgent {
     return card;
   }
 
+  /** Reads the card again, which gives an agent that has gone to sleep the time it needs to wake up. */
+  async wake(): Promise<void> {
+    this.client = undefined;
+    await this.connect();
+  }
+
   /** Sends one structured message. Answers at once with the task; follow it with `task`. */
   async send(data: unknown, to?: { taskId: string; contextId: string }): Promise<AgentReply> {
-    // A new job starts from a fresh card, which gives an agent that has gone back to sleep time to wake up.
-    if (!to) this.client = undefined;
     const { client } = await this.connect();
     const part: Part = { content: { $case: "data", value: data }, metadata: undefined, filename: "", mediaType: "application/json" };
     const result = await this.call(() =>
@@ -130,6 +139,11 @@ export class A2AAgent {
     return this.reply(result);
   }
 
+  /** A link the other agent gave us, only if it leads to that agent itself. */
+  ownLink(url: string | undefined): string | undefined {
+    return url && URL.canParse(url) && new URL(url).origin === this.origin ? url : undefined;
+  }
+
   async task(taskId: string): Promise<AgentReply> {
     const { client } = await this.connect();
     return this.reply(await this.call(() => client.getTask({ tenant: "", id: taskId, historyLength: 0 }, { signal: AbortSignal.timeout(CALL_MS) })));
@@ -145,6 +159,7 @@ export class A2AAgent {
 
   private async open(waitMs: number) {
     const deadline = AbortSignal.timeout(waitMs);
+    const restartedBy = Date.now() + this.restartMs;
     const resolver = new DefaultAgentCardResolver({ fetchImpl: (input, init) => this.guarded(input, { ...init, signal: deadline }) });
     let card: AgentCard;
     for (;;) {
@@ -153,7 +168,8 @@ export class A2AAgent {
         break;
       } catch (err) {
         const known = this.known(err) ?? new AgentError("card", `${this.name}'s card can't be read.`);
-        if (!known.starting || deadline.aborted) throw known;
+        const again = known.passing === "starting" || (known.passing === "dropped" && Date.now() < restartedBy);
+        if (!again || deadline.aborted) throw known;
         await sleep(this.wakePauseMs);
       }
     }
@@ -187,10 +203,10 @@ export class A2AAgent {
       body = await readUpTo(res, MAX_BYTES);
     } catch (err) {
       if (err instanceof AgentError) throw err;
-      throw new AgentError("unreachable", `${this.name} isn't answering. It may still be waking up. Try again in a minute.`);
+      throw new AgentError("unreachable", `${this.name} isn't answering. It may still be waking up. Try again in a minute.`, init.signal?.aborted ? undefined : "dropped");
     }
     if (res.status === 401 || res.status === 403) throw new AgentError("key", `${this.name} refused MarginLoop's key.`);
-    if (res.status === 429 || res.status >= 500) throw new AgentError("unreachable", `${this.name} isn't answering properly. Try again in a minute.`, res.status >= 502 && res.status <= 504);
+    if (res.status === 429 || res.status >= 500) throw new AgentError("unreachable", `${this.name} isn't answering properly. Try again in a minute.`, res.status >= 502 && res.status <= 504 ? "starting" : undefined);
     return new Response(res.status === 204 || res.status === 304 ? null : body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "" } });
   }
 

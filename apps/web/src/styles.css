@@ -282,6 +282,11 @@ select, input { min-height: 40px; border: 1px solid var(--baseline); background:
 .helpers .facts > div { grid-template-columns: 76px minmax(0, 1fr); }
 .dispute-next { margin-top: 16px; }
 .agent-quote { margin: 8px 0 14px; padding: 14px 18px; border-left: 3px solid var(--accent); background: var(--tint); border-radius: 0 8px 8px 0; overflow-wrap: anywhere; }
+.dispute details { margin-top: 14px; }
+.dispute-link { margin: 14px 0 0; }
+.dispute-link a { color: var(--accent); }
+.history { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; font-size: 15px; }
+.history li { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 2px 14px; }
 .agent-quote p { white-space: pre-line; margin: 8px 0 0; }
 
 /* Sign-in */
@@ -415,7 +420,7 @@ button .spinner, .file .spinner { margin-right: 8px; }
   .pager { flex-direction: column-reverse; }
   .pager .button, .card.empty > button, .card.empty > .button { width: 100%; min-height: 46px; margin: 0; }
   .helpers li { grid-template-columns: minmax(0, 1fr); }
-  .facts > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .facts > div, .history li { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .agent { padding: 14px; }
   .dispute-next > button { width: 100%; min-height: 46px; }
   .badge.gemini-ready { top: 8px; }
