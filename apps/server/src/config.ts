@@ -17,6 +17,7 @@ export interface Config {
   geminiModel: string;
   geminiBackupModel?: string;
   geminiThinking: Thinking;
+  criticModel?: string;
   mcp: { allowedHosts: string[]; apiKey?: string };
   passcode?: string;
 }
@@ -45,6 +46,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     geminiModel: env.GEMINI_MODEL || "gemini-helium",
     geminiBackupModel: env.GEMINI_BACKUP_MODEL ?? "gemini-4-hydrogen",
     geminiThinking: thinking,
+    // Reads the wording of drafts Gemini wrote. Empty turns the second check off.
+    criticModel: (env.GEMINI_CRITIC_MODEL ?? "gemini-decision-2") || undefined,
     mcp: {
       // Hostnames that may call /mcp besides localhost, e.g. the Cloud Run hostname. Comma-separated.
       allowedHosts: (env.MCP_ALLOWED_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),

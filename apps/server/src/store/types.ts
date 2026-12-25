@@ -1,3 +1,4 @@
+import type { WordingCheck } from "../critic/critic";
 import type { EvidencePack, TicketDraft } from "../drafter/types";
 import type { BoxForecast, TrialVerification } from "@marginloop/core";
 
@@ -11,6 +12,7 @@ export interface Proposal {
   draft: TicketDraft | null;
   draftHash: string | null; // what the seller previewed; approval must echo it
   issues: string[]; // guardrail issues when needs_revision
+  wordingCheck?: WordingCheck; // the second AI check, for drafts Gemini wrote
   attempts: number;
   drafter: { kind: "gemini" | "fake"; model: string };
   notice?: string; // why the offline template answered instead of Gemini

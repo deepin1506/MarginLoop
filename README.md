@@ -35,13 +35,14 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 94 automated checks (core math, API workflow, sign-in, sheet upload, Gemini retries, MCP tools) |
+| `npm test` | 136 automated checks (core math, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
 | `npm run demo:reset` | Delete local tickets/proposals (`.data/store.json`) for a fresh demo |
 | `npm run mcp` | Start the MCP server on stdio. AI apps normally start it themselves |
 | `npm run gemini:check` | Time real Gemini calls and check each draft, to pick a model that answers quickly |
+| `npm run critic:check` | Measure the second AI check on 19 drafts with a known answer |
 | `npm run gemini:probe` | Find out why Gemini is slow: queueing, thinking or the request itself |
 | `npm run gemini:models` | List models your `GEMINI_API_KEY` can call |
 
@@ -87,11 +88,22 @@ Out of scope: GST on fees, TCS/TDS, payment-gateway and storage fees.
 | Concern | Where | Behavior |
 |---|---|---|
 | Grounded evidence | [`evidence.ts`](apps/server/src/evidence.ts) | Code computes every figure and picks source orders. The model only phrases them. |
-| Structured draft | [`drafter/gemini.ts`](apps/server/src/drafter/gemini.ts) | `responseMimeType: application/json` + `responseJsonSchema`, temperature 0.2, 30 s timeout |
+| Structured draft | [`drafter/gemini.ts`](apps/server/src/drafter/gemini.ts) | `responseMimeType: application/json` + `responseJsonSchema`, up to 90 s per try |
 | Guardrails | [`guardrails.ts`](apps/server/src/guardrails.ts) | Schema check; cited IDs must come from the evidence; every `₹` amount and `%` in the prose must match a computed figure; `figures_used` values must match; no promissory wording |
-| Retry | [`workflow.ts`](apps/server/src/workflow.ts) | One retry that feeds guardrail issues back to the model. Still failing → `needs_revision`, which can't be approved |
+| Second AI check | [`critic/`](apps/server/src/critic) | After the numbers pass, Gemini Decision 2 answers six yes/no questions about the wording. It can only send a draft back, never approve one |
+| Retry | [`workflow.ts`](apps/server/src/workflow.ts) | One retry that feeds the issues from either check back to the model. Still failing → `needs_revision`, which can't be approved |
 | Approval binds to preview | `workflow.ts` | The approve call must echo the `draftHash` the seller saw, else `409` |
 | Idempotent ticket | `workflow.ts`, [`store/`](apps/server/src/store) | Ticket ID = hash of the trial key (seller, SKU, box change, start date), created with atomic create-if-absent. Retries, double clicks, concurrent requests and a second proposal for the same trial all return the same ticket |
+
+### The second AI check
+
+Code can prove that every number in a draft is right. It can't tell that "this money is yours from the first day" is a promise. So a second model, Gemini Decision 2, reads each draft that Gemini writes and answers six yes/no questions. Does it promise a result, exaggerate, use a figure for the wrong thing, invent a cause, change the trial, or play down the risks?
+
+- **Code decides what each answer means.** The model returns a probability for each problem. At 0.7 or more, the draft goes back to Gemini once with the reason, and a second failure means it can't be approved. From 0.4 to 0.7, the seller is asked to read that part closely.
+- **It never replaces the number checks,** and it never sees a draft that failed them.
+- **A check that didn't run is never shown as a pass.** The draft still appears, and the screen says to read the wording closely.
+- **What it's sent:** the draft, the figures it may quote, the trial and its assumptions. Not the seller's name or the order IDs, unless the draft's own text mentions them.
+- **How good is it?** [`evals/critic-cases.ts`](evals/critic-cases.ts) has 19 synthetic drafts, 13 with a planted problem and 6 that should pass. `npm run critic:check` runs them against the real model. **It hasn't been run yet, so the 0.7 and 0.4 cut-offs are starting guesses.**
 
 ## Use your own sheets
 
@@ -185,6 +197,7 @@ The receipt is a fingerprint, **not a signature**. The proof is that MarginLoop 
    | `GEMINI_MODEL` | `gemini-helium` | Tried first for tickets |
    | `GEMINI_BACKUP_MODEL` | `gemini-4-hydrogen` | Tried first for matching columns, and next for tickets. Empty turns it off |
    | `GEMINI_THINKING` | `low` | Gemini 4 thinks at `high` by default, which is slow. Code checks every figure, so `low` is enough |
+   | `GEMINI_CRITIC_MODEL` | `gemini-decision-2` | Reads the wording of each draft Gemini writes. Empty turns the second check off |
 3. **Refine the prompt in AI Studio.** Paste [`prompts/ticket-draft.system.md`](prompts/ticket-draft.system.md) as the system instruction. Paste the JSON schema from [`drafter/types.ts`](apps/server/src/drafter/types.ts) (`TICKET_DRAFT_JSON_SCHEMA`) as structured output. Use the evidence JSON from any proposal (`GET /api/proposals/:id` → `evidence`) as the user turn. Iterate, then paste the improved instruction back into the `.md` file. The server loads it at startup.
 
 The automated checks never call Gemini. They use `FakeDrafter` and a stubbed SDK client ([`test/gemini.test.ts`](apps/server/test/gemini.test.ts)).
@@ -203,9 +216,10 @@ Browsers can't wait that long on one request: Safari dropped a live draft after 
 |---|---|
 | Busy, over its limit or too slow | Up to 3 tries, switching between the main and backup model, within 3 minutes for a ticket and 45 seconds for columns. After that, the offline draft stays, or columns are matched by name |
 | Wrong key, wrong model name or a rejected request | Stops at once and says what to fix. No draft |
-| A draft with a number MarginLoop didn't compute | One more try with the problems listed, then `needs_revision` |
+| A draft with a number MarginLoop didn't compute, or wording the second check stops | One more try with the problems listed, then `needs_revision` |
+| The second check can't answer | Up to 3 tries within 20 seconds. Then the draft is shown, marked as not checked |
 
-Every try is logged with its result, wait, model and token counts, never the key or the prompt.
+Every try is logged with its result, wait and model, plus token counts for drafts and columns, never the key or the prompt.
 
 ## API
 
@@ -237,10 +251,11 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 
 ```
 packages/core/        Pure TypeScript calculations (no I/O): profit, contribution, forecast, verify, CSV validation
-apps/server/          Fastify API, MCP server, Gemini drafter, guardrails, workflow, memory/file/Firestore stores
+apps/server/          Fastify API, MCP server, Gemini drafter, guardrails, second AI check, workflow, memory/file/Firestore stores
 apps/web/             React + Vite UI. One screen per step, with layouts for phone, tablet and laptop (App.tsx, ui.tsx, styles.css)
 fixtures/             Synthetic orders, settlements, boxes, rate table, manifest.json
-scripts/              Fixture generator, Gemini model lister
+scripts/              Fixture generator, Gemini checks and timings
+evals/                Drafts with a known answer, to measure the second AI check
 prompts/              Ticket system instruction (AI Studio-editable)
 Dockerfile            Single Cloud Run image
 ```

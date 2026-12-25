@@ -34,6 +34,9 @@ export interface Proposal {
   draft: TicketDraft | null;
   draftHash: string | null;
   issues: string[];
+  wordingCheck?:
+    | { state: "checked"; model: string; findings: { key: string; verdict: "ok" | "look" | "stop"; text: string; probability: number }[] }
+    | { state: "unavailable"; why: string };
   attempts: number;
   drafter: { kind: "gemini" | "fake"; model: string };
   notice?: string;

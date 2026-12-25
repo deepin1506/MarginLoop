@@ -2,6 +2,7 @@
 // (that repo was not reachable when this was built): nodes draft and check, the service owns state.
 
 import { createHash, randomUUID } from "node:crypto";
+import type { Critic, WordingCheck } from "./critic/critic";
 import { FakeDrafter } from "./drafter/fake";
 import type { Drafter } from "./drafter/types";
 import type { Engine } from "./engine";
@@ -30,6 +31,7 @@ export class Workflow {
     private store: Store,
     private drafter: Drafter,
     private now: () => Date = () => new Date(),
+    private critic?: Critic,
   ) {}
 
   get drafterInfo() {
@@ -54,6 +56,8 @@ export class Workflow {
 
   /**
    * Draft node + guardrail node, with one retry that feeds guardrail issues back to the model.
+   * A draft Gemini wrote also gets the second AI check on its wording, after the numbers pass. That check can
+   * only send a draft back. If it can't answer, the draft is still shown, and says the check didn't run.
    * `offline` skips Gemini, so the seller has a draft at once while a second request waits for Gemini's.
    * Each is its own proposal with its own hash, so approving one never approves the other.
    */
@@ -70,19 +74,26 @@ export class Workflow {
     let draft: Proposal["draft"] = null;
     let drafter: Proposal["drafter"] = { kind: writer.kind, model: writer.model };
     let notice: string | undefined;
+    let wordingCheck: WordingCheck | undefined;
     const deadline = Date.now() + TICKET_TOTAL_MS; // covers both drafts
 
     while (attempts < MAX_DRAFT_ATTEMPTS) {
       attempts++;
+      wordingCheck = undefined;
       try {
         const res = await writer.draft(evidence, feedback, { deadline });
         drafter = res.drafter;
         notice = res.notice;
         const check = checkDraft(res.raw, evidence);
         if (check.ok) {
-          draft = check.draft!;
-          issues = [];
-          break;
+          if (drafter.kind === "gemini") wordingCheck = await this.critic?.check(check.draft!, evidence);
+          const stops = wordingCheck?.state === "checked" ? wordingCheck.findings.filter((f) => f.verdict === "stop") : [];
+          if (!stops.length) {
+            draft = check.draft!;
+            issues = [];
+            break;
+          }
+          check.issues = stops.map((f) => `wording: ${f.text}`);
         }
         issues = check.issues;
         feedback = check.issues;
@@ -104,6 +115,7 @@ export class Workflow {
       draft,
       draftHash: draft ? hashOf({ draft, target, savings: forecastSummary.savingsPerOrder }) : null,
       issues,
+      wordingCheck,
       attempts,
       drafter,
       notice,

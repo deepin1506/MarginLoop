@@ -1,5 +1,6 @@
 import { buildApp } from "./app";
 import { loadConfig, type Config } from "./config";
+import { GeminiCritic, type Critic } from "./critic/critic";
 import { FakeDrafter } from "./drafter/fake";
 import { FallbackDrafter } from "./drafter/fallback";
 import { GeminiDrafter } from "./drafter/gemini";
@@ -43,12 +44,18 @@ function makeDrafter(cfg: Config): Drafter {
   return new FallbackDrafter(new GeminiDrafter(key, cfg.geminiModel, loadSystemInstruction(cfg.promptsDir), opts), new FakeDrafter());
 }
 
+function makeCritic(cfg: Config): Critic | undefined {
+  const key = geminiKey(cfg);
+  return key && cfg.criticModel ? new GeminiCritic(key, cfg.criticModel, { log: logTry }) : undefined;
+}
+
 const cfg = loadConfig();
 const engine = new Engine(cfg.fixturesDir);
 const app = await buildApp({
   engine,
   store: await makeStore(cfg),
   drafter: makeDrafter(cfg),
+  critic: makeCritic(cfg),
   mapper: makeMapper(cfg),
   webDist: cfg.webDist,
   mcp: cfg.mcp,

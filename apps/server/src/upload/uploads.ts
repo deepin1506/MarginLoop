@@ -3,6 +3,7 @@
 
 import { randomBytes } from "node:crypto";
 import { DataError } from "@marginloop/core";
+import type { Critic } from "../critic/critic";
 import type { Drafter } from "../drafter/types";
 import { Engine } from "../engine";
 import { HttpError } from "../http-error";
@@ -40,6 +41,7 @@ export class Uploads {
     private readonly drafter: Drafter,
     private readonly mapper: SheetMapper,
     private readonly now: () => Date = () => new Date(),
+    private readonly critic?: Critic,
   ) {}
 
   async addFile(name: string, bytes: Buffer) {
@@ -95,7 +97,7 @@ export class Uploads {
       id,
       engine,
       // Its own store, so drafts and tickets can't mix with another upload's or reach the database.
-      workflow: new Workflow(engine, new MemoryStore(), this.drafter, this.now),
+      workflow: new Workflow(engine, new MemoryStore(), this.drafter, this.now, this.critic),
       told: converted.told,
       notes: converted.notes,
       files: tabs.map((t) => t.fileName),

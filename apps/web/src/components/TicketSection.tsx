@@ -22,6 +22,8 @@ interface Props {
 type GeminiVersion = { state: "writing"; startedAt: number; reconnecting: boolean } | { state: "ready"; proposal: Proposal } | { state: "failed"; why: string };
 
 function toGeminiVersion(p: Proposal): GeminiVersion {
+  const wording = p.issues.filter((i) => i.startsWith("wording: ")).map((i) => i.slice("wording: ".length));
+  if (p.status === "needs_revision" && wording.length) return { state: "failed", why: `The second AI check stopped Gemini's version. ${wording.join(" ")} You can still use this draft.` };
   if (p.status === "needs_revision") return { state: "failed", why: "Gemini's version didn't pass the checks, so it isn't shown. You can still use this draft." };
   if (p.drafter.kind !== "gemini") return { state: "failed", why: p.notice ?? "Gemini didn't answer, so this draft uses the offline template." };
   return { state: "ready", proposal: p };
@@ -283,6 +285,8 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
               </article>
 
               <aside className="evidence">
+                <WordingResult proposal={proposal} />
+
                 <h3>Success target (set by the system)</h3>
                 <p className="target">{proposal.target.description}</p>
 
@@ -346,6 +350,40 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
         </section>
       )}
 
+    </>
+  );
+}
+
+/** What the second AI said about the wording. Shown for every draft, so a check that didn't run is never mistaken for a pass. */
+function WordingResult({ proposal }: { proposal: Proposal }) {
+  const check = proposal.wordingCheck;
+  if (check?.state !== "checked") {
+    return (
+      <>
+        <h3>Second AI check: wording</h3>
+        <p className="muted small">
+          {check
+            ? `This check didn't run, so read the wording closely. ${check.why}`
+            : proposal.drafter.kind === "gemini"
+              ? "This check is turned off, so read the wording closely."
+              : "Not needed here. This draft is a fixed template, not written by AI."}
+        </p>
+      </>
+    );
+  }
+  return (
+    <>
+      <h3>Second AI check: wording</h3>
+      <ul className="wording-check">
+        {check.findings.map((f) => (
+          <li key={f.key} className={f.verdict === "ok" ? "ok" : "look"}>
+            {f.verdict === "ok" ? f.text : <><b>Read this part closely.</b> Possible problem: {f.text}</>}
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">
+        Checked by {check.model}. It can make mistakes, so the decision is still yours.
+      </p>
     </>
   );
 }

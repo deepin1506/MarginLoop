@@ -220,6 +220,11 @@ select, input { min-height: 40px; border: 1px solid var(--baseline); background:
 .evidence h3:first-child { margin-top: 4px; }
 .evidence p { margin: 2px 0 8px; }
 .evidence table { margin: 0; }
+.wording-check { list-style: none; padding: 0; margin: 4px 0; }
+.wording-check li { margin: 5px 0; padding-left: 22px; position: relative; }
+.wording-check li::before { content: "✓"; position: absolute; left: 2px; color: var(--good-text); }
+.wording-check li.look { background: rgba(251, 179, 21, 0.16); border-radius: 6px; padding: 6px 8px 6px 26px; }
+.wording-check li.look::before { content: "!"; left: 10px; font-weight: 700; color: inherit; }
 .order-cites { list-style: none; padding: 0; margin: 4px 0; }
 .order-cites li { margin: 5px 0; }
 .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 18px; }

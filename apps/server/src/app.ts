@@ -3,6 +3,7 @@ import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { COMPONENTS, DataError, DIMENSIONS, sourceOrders, type ComponentKey, type DimensionKey } from "@marginloop/core";
 import { registerAuth, type AuthOptions } from "./auth";
+import type { Critic } from "./critic/critic";
 import { DraftJobs, MAX_WAIT_MS } from "./draft-jobs";
 import type { Drafter } from "./drafter/types";
 import type { Engine } from "./engine";
@@ -18,6 +19,7 @@ export interface AppDeps {
   engine: Engine;
   store: Store;
   drafter: Drafter;
+  critic?: Critic; // reads the wording of drafts Gemini wrote. Skipped when unset
   webDist?: string;
   mcp?: McpHttpOptions;
   auth?: AuthOptions;
@@ -31,9 +33,9 @@ const COMPONENT_KEYS = COMPONENTS.map((c) => c.key) as string[];
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: deps.logger ?? false });
   const { engine } = deps;
-  const uploads = new Uploads(engine, deps.drafter, deps.mapper ?? new NameMapper(), deps.now);
+  const uploads = new Uploads(engine, deps.drafter, deps.mapper ?? new NameMapper(), deps.now, deps.critic);
   const drafts = new DraftJobs(undefined, (err) => app.log.error(err));
-  const demo: Dataset = { id: "demo", engine, workflow: new Workflow(engine, deps.store, deps.drafter, deps.now), told: [], notes: [], files: [] };
+  const demo: Dataset = { id: "demo", engine, workflow: new Workflow(engine, deps.store, deps.drafter, deps.now, deps.critic), told: [], notes: [], files: [] };
 
   /** The demo seller, or the upload named in the request. In a header, so the ID stays out of URLs and logs. */
   const dataset = (req: FastifyRequest): Dataset => {
