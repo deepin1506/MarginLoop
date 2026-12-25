@@ -8,6 +8,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Sent when the server says the session is over, so the sign-in screen can take over. */
+export const SIGNED_OUT_EVENT = "marginloop:signed-out";
+
 async function call<T>(method: "GET" | "POST", url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
@@ -15,6 +18,7 @@ async function call<T>(method: "GET" | "POST", url: string, body?: unknown): Pro
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && url !== "/api/session") window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
   if (!res.ok) throw new ApiError(res.status, data.error ?? res.statusText, data.details);
   return data as T;
 }

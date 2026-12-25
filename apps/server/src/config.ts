@@ -15,11 +15,15 @@ export interface Config {
   geminiApiKey?: string;
   geminiModel: string;
   mcp: { allowedHosts: string[]; apiKey?: string };
+  passcode?: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   // In the Docker image everything sits under /app; in dev, paths resolve from the repo root.
   const root = env.MARGINLOOP_ROOT ?? ROOT;
+  const passcode = env.APP_PASSCODE?.trim() || undefined;
+  // Cloud Run sets K_SERVICE. Never put an app there that anyone could approve tickets in.
+  if (env.K_SERVICE && !passcode) throw new Error("Set APP_PASSCODE before running on Cloud Run");
   return {
     port: Number(env.PORT ?? 8080),
     host: env.HOST ?? "0.0.0.0",
@@ -39,5 +43,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       // Required once other hostnames are allowed. From Secret Manager on Cloud Run.
       apiKey: env.MCP_API_KEY?.trim() || undefined,
     },
+    // What visitors type to open the web app. Unset means open, which is only allowed off Cloud Run.
+    passcode,
   };
 }

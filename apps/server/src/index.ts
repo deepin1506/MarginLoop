@@ -32,6 +32,7 @@ const app = await buildApp({
   drafter: makeDrafter(cfg),
   webDist: cfg.webDist,
   mcp: cfg.mcp,
+  auth: { passcode: cfg.passcode },
   logger: true,
 });
 await app.listen({ port: cfg.port, host: cfg.host });
