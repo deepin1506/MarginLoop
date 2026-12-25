@@ -4,6 +4,7 @@ export type {
   ComponentKey,
   DimensionBreakdown,
   DimensionKey,
+  GroupComparison,
   MarginAnalysis,
   SourceOrderRow,
   TrialVerification,
@@ -34,12 +35,17 @@ export interface Proposal {
   draft: TicketDraft | null;
   draftHash: string | null;
   issues: string[];
+  wordingCheck?:
+    | { state: "checked"; model: string; findings: { key: string; verdict: "ok" | "look" | "stop"; text: string; probability: number }[] }
+    | { state: "unavailable"; why: string };
   attempts: number;
   drafter: { kind: "gemini" | "fake"; model: string };
+  notice?: string;
   evidence: {
     sourceOrders: { orderId: string; why: string }[];
     allowedFigures: AllowedFigure[];
     forecast: { assumptions: string[] };
+    trialDesign?: string; // older drafts don't have it
   };
   forecastSummary: {
     fromBox: string;
@@ -61,6 +67,7 @@ export interface Ticket {
   draft: TicketDraft;
   evidenceOrderIds: string[];
   target: Proposal["target"];
+  verification?: { verifiedAt: string; verdictReason: string };
 }
 
 export interface ApproveResult {
@@ -69,9 +76,60 @@ export interface ApproveResult {
   note: string;
 }
 
+export interface DatasetInfo {
+  kind: "demo" | "upload";
+  told: { label: string; value: string }[];
+  notes: string[];
+  files: string[];
+}
+
 export interface Health {
   ok: boolean;
   store: string;
   drafter: { kind: "gemini" | "fake"; model: string };
   seller: string;
+}
+
+export interface DisputeRequest {
+  orders: { order_id: string; order_date: string; zone: string; billed: number; expected: number; overcharged: number }[];
+  total_overcharged: number;
+}
+export interface Dispute {
+  disputeId: string;
+  createdAt: string;
+  updatedAt: string;
+  state: "asking" | "awaiting_approval" | "filing" | "filed" | "rejected" | "failed" | "unconfirmed";
+  request: DisputeRequest;
+  proposal?: {
+    proposal_hash: string;
+    team: string;
+    why_this_team: string;
+    ticket: { short_description: string; description: string };
+    citations: { id: string; title: string; section: string }[];
+  };
+  approvedBy?: string;
+  ticket?: { number: string; team: string; assigned: boolean };
+  error?: string;
+}
+export interface DisputeView {
+  request: DisputeRequest | null;
+  connected: boolean;
+  dispute: Dispute | null;
+}
+
+export interface LastJob {
+  at: string;
+  text: string;
+}
+export interface AgentsInfo {
+  helpers: { id: "writer" | "checker" | "columns"; model: string | null; on: boolean; last: LastJob | null }[];
+  agents: {
+    id: "triageagent";
+    status: "not_set_up" | "unchecked" | "connected" | "unreachable" | "key" | "card" | "lost" | "answer";
+    why?: string;
+    host?: string;
+    card?: { name: string; description: string; version: string; protocolVersion: string; skills: { id: string; name: string; description: string }[] };
+    checkedAt?: string;
+    last: LastJob | null;
+  }[];
 }

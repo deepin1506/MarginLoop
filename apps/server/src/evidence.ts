@@ -78,6 +78,7 @@ export function buildEvidence(engine: Engine): EvidencePack {
       periodSavings: r(f.periodSavings),
       assumptions: f.assumptions,
     },
+    trialDesign: `For two weeks, ship every second single-unit order in ${f.toBox.boxCode} and keep the others in ${f.fromBox.boxCode}, going by the order in which they come in. Then compare the two groups over the same dates. Orders with ${f.toBox.maxUnits === 1 ? "two or more units" : `more than ${f.toBox.maxUnits} units`} stay in ${f.fromBox.boxCode} and are left out.`,
     target: { minSavingsPerOrder: f.target.minSavingsPerOrder, minSettledOrders: f.target.minSettledOrders, description: f.target.description },
     sourceOrders: [...topSavers, ...damaged, ...excluded],
     allowedFigures: figures,

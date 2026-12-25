@@ -2,23 +2,18 @@
 // (that repo was not reachable when this was built): nodes draft and check, the service owns state.
 
 import { createHash, randomUUID } from "node:crypto";
+import type { Critic, WordingCheck } from "./critic/critic";
+import { FakeDrafter } from "./drafter/fake";
 import type { Drafter } from "./drafter/types";
 import type { Engine } from "./engine";
 import { buildEvidence } from "./evidence";
 import { checkDraft } from "./guardrails";
+import { HttpError } from "./http-error";
+import { LlmError } from "./llm/errors";
+import { TICKET_TOTAL_MS } from "./llm/retry";
 import type { ForecastSummary, Proposal, Store, Ticket, TicketStatus } from "./store/types";
 
 export const MAX_DRAFT_ATTEMPTS = 2;
-
-export class HttpError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public details?: unknown,
-  ) {
-    super(message);
-  }
-}
 
 export function ticketIdFor(trialKey: string): string {
   return "ML-" + createHash("sha256").update(trialKey).digest("hex").slice(0, 8).toUpperCase();
@@ -29,11 +24,14 @@ function hashOf(value: unknown): string {
 }
 
 export class Workflow {
+  private readonly offline = new FakeDrafter();
+
   constructor(
     private engine: Engine,
     private store: Store,
     private drafter: Drafter,
     private now: () => Date = () => new Date(),
+    private critic?: Critic,
   ) {}
 
   get drafterInfo() {
@@ -56,27 +54,52 @@ export class Workflow {
     };
   }
 
-  /** Draft node + guardrail node, with one retry that feeds guardrail issues back to the model. */
-  async createProposal(): Promise<Proposal> {
+  /**
+   * Draft node + guardrail node, with one retry that feeds guardrail issues back to the model.
+   * A draft Gemini wrote also gets the second AI check on its wording, after the numbers pass. That check can
+   * only send a draft back. If it can't answer, the draft is still shown, and says the check didn't run.
+   * `offline` skips Gemini, so the seller has a draft at once while a second request waits for Gemini's.
+   * Each is its own proposal with its own hash, so approving one never approves the other.
+   */
+  async createProposal(opts: { offline?: boolean } = {}): Promise<Proposal> {
+    const writer = opts.offline ? this.offline : this.drafter;
+    if (this.engine.forecast.target.minSavingsPerOrder < 1) {
+      throw new HttpError(409, "The smaller box wouldn't save enough on these orders, so there's no trial to draft.");
+    }
     const evidence = buildEvidence(this.engine);
+    if (evidence.sourceOrders.length < 3) throw new HttpError(409, "There are too few orders that fit the smaller box to draft a trial.");
     let feedback: string[] | undefined;
     let issues: string[] = [];
     let attempts = 0;
     let draft: Proposal["draft"] = null;
+    let drafter: Proposal["drafter"] = { kind: writer.kind, model: writer.model };
+    let notice: string | undefined;
+    let wordingCheck: WordingCheck | undefined;
+    const deadline = Date.now() + TICKET_TOTAL_MS; // covers both drafts
 
     while (attempts < MAX_DRAFT_ATTEMPTS) {
       attempts++;
+      wordingCheck = undefined;
       try {
-        const res = await this.drafter.draft(evidence, feedback);
+        const res = await writer.draft(evidence, feedback, { deadline });
+        drafter = res.drafter;
+        notice = res.notice;
         const check = checkDraft(res.raw, evidence);
         if (check.ok) {
-          draft = check.draft!;
-          issues = [];
-          break;
+          if (drafter.kind === "gemini") wordingCheck = await this.critic?.check(check.draft!, evidence);
+          const stops = wordingCheck?.state === "checked" ? wordingCheck.findings.filter((f) => f.verdict === "stop") : [];
+          if (!stops.length) {
+            draft = check.draft!;
+            issues = [];
+            break;
+          }
+          check.issues = stops.map((f) => `wording: ${f.text}`);
         }
         issues = check.issues;
         feedback = check.issues;
       } catch (err) {
+        // A wrong key, model or request needs a person to fix it. No draft, just what to do.
+        if (err instanceof LlmError) throw new HttpError(err.temporary ? 503 : 502, err.message, { kind: err.kind });
         issues = [`drafter error: ${(err as Error).message}`];
         break; // network/auth errors won't fix themselves on an immediate retry
       }
@@ -92,8 +115,10 @@ export class Workflow {
       draft,
       draftHash: draft ? hashOf({ draft, target, savings: forecastSummary.savingsPerOrder }) : null,
       issues,
+      wordingCheck,
       attempts,
-      drafter: this.drafterInfo,
+      drafter,
+      notice,
       evidence,
       forecastSummary,
       target,
@@ -164,6 +189,10 @@ export class Workflow {
     return p;
   }
 
+  listTickets(): Promise<Ticket[]> {
+    return this.store.listTickets();
+  }
+
   async getTicket(id: string): Promise<Ticket> {
     const t = await this.store.getTicket(id);
     if (!t) throw new HttpError(404, `Ticket ${id} not found`);
@@ -187,6 +216,6 @@ export class Workflow {
       savingsExcludingReturns: v.savingsExcludingReturns,
     };
     await this.store.putTicket(t);
-    return { ticket: t, verification: v };
+    return { ticket: t, verification: v, comparison: this.engine.compare() };
   }
 }

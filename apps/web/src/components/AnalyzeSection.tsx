@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react";
-import { api } from "../api";
+import { useEffect, useState, type ReactNode } from "react";
+import { api, messageOf } from "../api";
 import { count, inr, inrSigned, pct } from "../format";
 import type { ComponentKey, DimensionKey, MarginAnalysis, SourceOrderRow } from "../types";
+import { RowBones } from "./loading";
+import { DataTable, PageHead, Stat } from "./ui";
 import { WaterfallChart } from "./WaterfallChart";
 
 const DIM_LABELS: Record<DimensionKey, string> = { zone: "Shipping zone", qty: "Units per order", status: "Order outcome", box: "Box" };
 
-export function AnalyzeSection({ analysis }: { analysis: MarginAnalysis }) {
+/** `children` go right under the summary. */
+export function AnalyzeSection({ analysis, children }: { analysis: MarginAnalysis; children?: ReactNode }) {
   const a = analysis;
   const worst = a.drivers[0]!;
   const [selected, setSelected] = useState<ComponentKey>(worst.key);
@@ -14,7 +17,9 @@ export function AnalyzeSection({ analysis }: { analysis: MarginAnalysis }) {
   const [segment, setSegment] = useState<string | null>(null);
   const [period, setPeriod] = useState<string>(a.current.id);
   const [orders, setOrders] = useState<SourceOrderRow[] | null>(null);
-  const [limit, setLimit] = useState(12);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
+  const [limit, setLimit] = useState(8);
 
   const step = a.waterfall.steps.find((s) => s.key === selected)!;
   const breakdown = a.breakdowns[selected][dimension];
@@ -26,72 +31,89 @@ export function AnalyzeSection({ analysis }: { analysis: MarginAnalysis }) {
       q.set("segment", segment);
     }
     setOrders(null);
-    api.get<{ rows: SourceOrderRow[] }>(`/api/analysis/orders?${q}`).then((r) => setOrders(r.rows));
-  }, [selected, dimension, segment, period]);
+    setOrdersError(null);
+    // Cancelled when the choice changes, so orders for an older choice can't show under the new heading.
+    const stop = new AbortController();
+    api.get<{ rows: SourceOrderRow[] }>(`/api/analysis/orders?${q}`, stop.signal).then(
+      (r) => !stop.signal.aborted && setOrders(r.rows),
+      (e) => !stop.signal.aborted && setOrdersError(messageOf(e)),
+    );
+    return () => stop.abort();
+  }, [selected, dimension, segment, period, tries]);
 
   const ordersChange = a.current.settledOrders / a.baseline.settledOrders - 1;
   const unitsChange = a.current.units / a.baseline.units - 1;
+  const profitChange = a.current.profitPerOrder - a.baseline.profitPerOrder;
+  const fell = profitChange < 0;
+  const reasons = (fell ? a.drivers : [...a.drivers].reverse()).filter((d) => (fell ? d.delta < -0.005 : d.delta > 0.005)).slice(0, 3);
 
   return (
-    <section className="card" id="analyze">
-      <header className="section-head">
-        <span className="step-num">1</span>
-        <div>
-          <h2>Why did profit per order fall?</h2>
-          <p className="muted">
-            {a.sku.title} ({a.sku.sku}) · {a.baseline.label} vs {a.current.label} · settled orders only
-          </p>
+    <>
+      <PageHead title={fell ? "Why did profit per order fall?" : "How did profit per order change?"}>
+        {a.sku.title === a.sku.sku ? a.sku.sku : `${a.sku.title} (${a.sku.sku})`} · {a.baseline.label} vs {a.current.label} · settled orders only
+      </PageHead>
+
+      <section className="card">
+        <p className="headline">
+          Sales went {unitsChange >= 0 ? "up" : "down"} {pct(Math.abs(unitsChange))}, {fell === unitsChange > 0 ? "but" : "and"} each order now earns{" "}
+          {inr(Math.abs(profitChange))} {fell ? "less" : "more"}.
+          {reasons.length > 0 && (
+            <>
+              {" "}The biggest {fell ? "drag" : "gain"}{reasons.length > 1 ? "s are" : " is"}{" "}
+              {reasons.map((d, i) => (
+                <span key={d.key}>
+                  {i > 0 && (i === reasons.length - 1 ? " and " : ", ")}
+                  <b>{d.label.toLowerCase()}</b> ({inrSigned(d.delta)})
+                </span>
+              ))}{" "}
+              per order.
+            </>
+          )}
+        </p>
+        <div className="stats">
+          <Stat
+            lead
+            label="Profit per order"
+            value={inr(a.current.profitPerOrder)}
+            sub={<Change from={inr(a.baseline.profitPerOrder)} delta={inrSigned(profitChange)} />}
+          />
+          <Stat
+            label="Total profit"
+            value={inr(a.current.totalProfit, true)}
+            sub={<Change from={inr(a.baseline.totalProfit, true)} delta={inrSigned(a.current.totalProfit - a.baseline.totalProfit).replace(/\.\d\d$/, "")} />}
+          />
+          <Stat label="Settled orders" value={count(a.current.settledOrders)} sub={<Change from={count(a.baseline.settledOrders)} delta={pctSigned(ordersChange)} />} />
+          <Stat label="Units sold" value={count(a.current.units)} sub={<Change from={count(a.baseline.units)} delta={pctSigned(unitsChange)} />} />
         </div>
-      </header>
+      </section>
 
-      <div className="tiles">
-        <Tile label="Settled orders" before={count(a.baseline.settledOrders)} after={count(a.current.settledOrders)} delta={`+${pct(ordersChange)}`} good />
-        <Tile label="Units sold" before={count(a.baseline.units)} after={count(a.current.units)} delta={`+${pct(unitsChange)}`} good />
-        <Tile
-          label="Profit per order"
-          before={inr(a.baseline.profitPerOrder)}
-          after={inr(a.current.profitPerOrder)}
-          delta={inrSigned(a.current.profitPerOrder - a.baseline.profitPerOrder)}
-          emphasis
+      {children}
+
+      <section className="card">
+        <h2>What changed in each order</h2>
+        <WaterfallChart
+          waterfall={a.waterfall}
+          startLabel={a.baseline.label}
+          endLabel={a.current.label}
+          selected={selected}
+          onSelect={(k) => {
+            setSelected(k as ComponentKey);
+            setSegment(null);
+            setLimit(8);
+          }}
         />
-        <Tile
-          label="Total profit"
-          before={inr(a.baseline.totalProfit, true)}
-          after={inr(a.current.totalProfit, true)}
-          delta={inrSigned(a.current.totalProfit - a.baseline.totalProfit).replace(/\.\d\d$/, "")}
-        />
-      </div>
+        <details className="formula">
+          <summary>How profit per order is calculated</summary>
+          <p>{a.formula}</p>
+        </details>
+      </section>
 
-      <p className="headline">
-        Sales went up {pct(unitsChange)}, but each order now earns {inr(a.baseline.profitPerOrder - a.current.profitPerOrder)} less.
-        The biggest drags are <b>{a.drivers[0]!.label.toLowerCase()}</b> ({inrSigned(a.drivers[0]!.delta)}),{" "}
-        <b>{a.drivers[1]!.label.toLowerCase()}</b> ({inrSigned(a.drivers[1]!.delta)}) and{" "}
-        <b>{a.drivers[2]!.label.toLowerCase()}</b> ({inrSigned(a.drivers[2]!.delta)}) per order.
-      </p>
-
-      <details className="formula">
-        <summary>How profit per order is calculated</summary>
-        <p>{a.formula}</p>
-      </details>
-
-      <WaterfallChart
-        waterfall={a.waterfall}
-        startLabel={a.baseline.label}
-        endLabel={a.current.label}
-        selected={selected}
-        onSelect={(k) => {
-          setSelected(k as ComponentKey);
-          setSegment(null);
-          setLimit(12);
-        }}
-      />
-
-      <div className="drill">
-        <div className="drill-head">
-          <h3>
+      <section className="card">
+        <div className="card-head">
+          <h2>
             {step.label}: {inr(step.baseValue)} → {inr(step.currentValue)} per order{" "}
             <span className={step.delta < 0 ? "neg" : "pos"}>({inrSigned(step.delta)} profit)</span>
-          </h3>
+          </h2>
           <label>
             Split by{" "}
             <select value={dimension} onChange={(e) => { setDimension(e.target.value as DimensionKey); setSegment(null); }}>
@@ -101,100 +123,91 @@ export function AnalyzeSection({ analysis }: { analysis: MarginAnalysis }) {
             </select>
           </label>
         </div>
+        <DataTable
+          label={`${step.label} by ${DIM_LABELS[dimension].toLowerCase()}`}
+          rows={breakdown.segments}
+          rowKey={(s) => s.segment}
+          rowClass={(s) => (segment === s.segment ? "is-selected" : "")}
+          columns={[
+            { head: DIM_LABELS[dimension], cell: (s) => s.segment },
+            { head: "Share of orders", num: true, cell: (s) => <>{pct(s.baseShare)} → {pct(s.currentShare)}</> },
+            { head: "Per order", num: true, cell: (s) => <>{s.baseAvg === null ? "–" : inr(s.baseAvg)} → {s.currentAvg === null ? "–" : inr(s.currentAvg)}</> },
+            { head: "Mix", num: true, cell: (s) => inrSigned(s.mixEffect) },
+            { head: "Rate", num: true, cell: (s) => inrSigned(s.rateEffect) },
+            { head: "Total", num: true, cell: (s) => <b>{inrSigned(s.total)}</b> },
+            {
+              head: "",
+              cell: (s) => (
+                <button className="link" onClick={() => setSegment(segment === s.segment ? null : s.segment)}>
+                  {segment === s.segment ? "Show all orders" : "Show orders"}
+                </button>
+              ),
+            },
+          ]}
+        />
         <p className="muted small">
           Mix = change from the segment's share of orders moving. Rate = change in the cost per order within the segment.
           Signs show the change in cost per order, so + means more cost. The rows add up to the change of {inrSigned(breakdown.delta)}.
         </p>
-        <table className="data">
-          <thead>
-            <tr>
-              <th>{DIM_LABELS[dimension]}</th>
-              <th className="num">Share of orders</th>
-              <th className="num">Per order</th>
-              <th className="num">Mix</th>
-              <th className="num">Rate</th>
-              <th className="num">Total</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {breakdown.segments.map((s) => (
-              <tr key={s.segment} className={segment === s.segment ? "is-selected" : ""}>
-                <td>{s.segment}</td>
-                <td className="num">{pct(s.baseShare)} → {pct(s.currentShare)}</td>
-                <td className="num">{s.baseAvg === null ? "–" : inr(s.baseAvg)} → {s.currentAvg === null ? "–" : inr(s.currentAvg)}</td>
-                <td className="num">{inrSigned(s.mixEffect)}</td>
-                <td className="num">{inrSigned(s.rateEffect)}</td>
-                <td className="num"><b>{inrSigned(s.total)}</b></td>
-                <td>
-                  <button className="link" onClick={() => setSegment(segment === s.segment ? null : s.segment)}>
-                    {segment === s.segment ? "All orders" : "Orders"}
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      </section>
 
-        <div className="drill-head">
-          <h4>
-            Source orders{segment ? ` · ${segment}` : ""} · {orders ? count(orders.length) : "…"} orders
-          </h4>
+      <section className="card">
+        <div className="card-head">
+          <h2>
+            Source orders{segment ? ` · ${segment}` : ""} <span className="muted">{orders && count(orders.length)}</span>
+          </h2>
           <div className="seg-toggle" role="group" aria-label="Period">
             {[a.baseline, a.current].map((p) => (
-              <button key={p.id} className={period === p.id ? "on" : ""} onClick={() => setPeriod(p.id)}>{p.label}</button>
+              <button key={p.id} className={period === p.id ? "on" : ""} aria-pressed={period === p.id} onClick={() => setPeriod(p.id)}>{p.label}</button>
             ))}
           </div>
         </div>
-        {orders && (
+        {!orders && !ordersError && (
           <>
-            <table className="data orders">
-              <thead>
-                <tr>
-                  <th>Order</th>
-                  <th>Date</th>
-                  <th>Zone</th>
-                  <th className="num">Units</th>
-                  <th>Box</th>
-                  <th>Outcome</th>
-                  <th className="num">{step.label}</th>
-                  <th className="num">Order profit</th>
-                </tr>
-              </thead>
-              <tbody>
-                {orders.slice(0, limit).map((r) => (
-                  <tr key={r.orderId}>
-                    <td className="mono">{r.orderId}</td>
-                    <td>{r.orderDate}</td>
-                    <td>{r.zone}</td>
-                    <td className="num">{r.qty}</td>
-                    <td>{r.boxCode}</td>
-                    <td>{r.status}</td>
-                    <td className="num">{inr(r.componentValue)}</td>
-                    <td className={`num ${r.profit < 0 ? "neg" : ""}`}>{inr(r.profit)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <p className="sr-only" role="status">Loading orders…</p>
+            <RowBones rows={8} />
+          </>
+        )}
+        {ordersError && (
+          <div className="badge bad" role="alert">
+            The orders didn't load. {ordersError} <button className="link" onClick={() => setTries((n) => n + 1)}>Try again</button>
+          </div>
+        )}
+        {orders?.length === 0 && <p className="muted">No orders match this choice.</p>}
+        {orders && orders.length > 0 && (
+          <>
+            <DataTable
+              label="Source orders"
+              rows={orders.slice(0, limit)}
+              rowKey={(r) => r.orderId}
+              columns={[
+                { head: "Order", cell: (r) => <span className="mono">{r.orderId}</span> },
+                { head: "Date", cell: (r) => r.orderDate },
+                { head: "Zone", cell: (r) => r.zone },
+                { head: "Units", num: true, cell: (r) => r.qty },
+                { head: "Box", cell: (r) => r.boxCode },
+                { head: "Outcome", cell: (r) => r.status },
+                { head: step.label, num: true, cell: (r) => inr(r.componentValue) },
+                { head: "Order profit", num: true, cell: (r) => inr(r.profit), className: (r) => (r.profit < 0 ? "neg" : "") },
+              ]}
+            />
             {orders.length > limit && (
               <button className="link" onClick={() => setLimit((l) => l + 40)}>Show more ({orders.length - limit} left)</button>
             )}
           </>
         )}
-      </div>
-    </section>
+      </section>
+    </>
   );
 }
 
-function Tile(p: { label: string; before: string; after: string; delta: string; good?: boolean; emphasis?: boolean }) {
-  const neg = p.delta.startsWith("−");
+const pctSigned = (n: number) => `${n < 0 ? "−" : "+"}${pct(Math.abs(n))}`;
+
+function Change({ from, delta }: { from: string; delta: string }) {
+  const neg = delta.startsWith("−");
   return (
-    <div className={`tile${p.emphasis ? " emphasis" : ""}`}>
-      <div className="tile-label">{p.label}</div>
-      <div className="tile-value">{p.after}</div>
-      <div className="tile-sub">
-        from {p.before} <span className={neg ? "neg" : p.good ? "pos" : ""}>{neg ? "▼" : "▲"} {p.delta}</span>
-      </div>
-    </div>
+    <>
+      from {from} <span className={neg ? "neg" : "pos"}>{neg ? "▼" : "▲"} {delta}</span>
+    </>
   );
 }

@@ -1,13 +1,19 @@
+import { A2AAgent } from "./agents/a2a-client";
 import { buildApp } from "./app";
 import { loadConfig, type Config } from "./config";
+import { GeminiCritic, type Critic } from "./critic/critic";
 import { FakeDrafter } from "./drafter/fake";
+import { FallbackDrafter } from "./drafter/fallback";
 import { GeminiDrafter } from "./drafter/gemini";
-import { loadSystemInstruction } from "./drafter/prompt";
+import { loadPrompt, loadSystemInstruction } from "./drafter/prompt";
 import type { Drafter } from "./drafter/types";
 import { Engine } from "./engine";
+import { GeminiJson, type GeminiOptions } from "./llm/gemini-json";
+import { TICKET_MAX_TRIES, TICKET_PER_TRY_MS, type TryLog } from "./llm/retry";
 import { createFirestoreStore } from "./store/firestore";
 import { MemoryStore } from "./store/memory";
 import type { Store } from "./store/types";
+import { GeminiMapper, NameMapper, type SheetMapper } from "./upload/mapper";
 
 async function makeStore(cfg: Config): Promise<Store> {
   if (cfg.store === "firestore") return createFirestoreStore(cfg.firestore);
@@ -15,13 +21,33 @@ async function makeStore(cfg: Config): Promise<Store> {
   return new MemoryStore(cfg.dataFile);
 }
 
+/** Gemini settings when it should be used, otherwise undefined. */
+function geminiKey(cfg: Config): string | undefined {
+  if (cfg.drafter === "gemini" && !cfg.geminiApiKey) throw new Error("DRAFTER=gemini but GEMINI_API_KEY is not set");
+  return cfg.drafter === "fake" ? undefined : cfg.geminiApiKey;
+}
+
+const logTry = (entry: TryLog) => console.log(JSON.stringify({ msg: "gemini call", ...entry }));
+const geminiOptions = (cfg: Config): GeminiOptions => ({ backupModel: cfg.geminiBackupModel || undefined, thinking: cfg.geminiThinking, log: logTry });
+
+function makeMapper(cfg: Config): SheetMapper {
+  const key = geminiKey(cfg);
+  if (!key) return new NameMapper();
+  // The other way round from tickets: the backup model was the quick one for columns, and the seller is waiting.
+  const [first, second] = cfg.geminiBackupModel ? [cfg.geminiBackupModel, cfg.geminiModel] : [cfg.geminiModel];
+  return new GeminiMapper(new GeminiJson(key, first, { ...geminiOptions(cfg), backupModel: second }), loadPrompt(cfg.promptsDir, "sheet-mapping.system.md"));
+}
+
 function makeDrafter(cfg: Config): Drafter {
-  const wantGemini = cfg.drafter === "gemini" || (cfg.drafter === "auto" && cfg.geminiApiKey);
-  if (wantGemini) {
-    if (!cfg.geminiApiKey) throw new Error("DRAFTER=gemini but GEMINI_API_KEY is not set");
-    return new GeminiDrafter(cfg.geminiApiKey, cfg.geminiModel, loadSystemInstruction(cfg.promptsDir));
-  }
-  return new FakeDrafter();
+  const key = geminiKey(cfg);
+  if (!key) return new FakeDrafter();
+  const opts = { ...geminiOptions(cfg), timeoutMs: TICKET_PER_TRY_MS, maxTries: TICKET_MAX_TRIES };
+  return new FallbackDrafter(new GeminiDrafter(key, cfg.geminiModel, loadSystemInstruction(cfg.promptsDir), opts), new FakeDrafter());
+}
+
+function makeCritic(cfg: Config): Critic | undefined {
+  const key = geminiKey(cfg);
+  return key && cfg.criticModel ? new GeminiCritic(key, cfg.criticModel, { log: logTry }) : undefined;
 }
 
 const cfg = loadConfig();
@@ -30,8 +56,12 @@ const app = await buildApp({
   engine,
   store: await makeStore(cfg),
   drafter: makeDrafter(cfg),
+  critic: makeCritic(cfg),
+  mapper: makeMapper(cfg),
+  triageAgent: cfg.triageAgent && new A2AAgent({ name: "TriageAgent", ...cfg.triageAgent }),
   webDist: cfg.webDist,
   mcp: cfg.mcp,
+  auth: { passcode: cfg.passcode },
   logger: true,
 });
 await app.listen({ port: cfg.port, host: cfg.host });

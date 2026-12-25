@@ -7,3 +7,4 @@ export * from "./analysis/contribution";
 export * from "./analyze";
 export * from "./forecast";
 export * from "./verify";
+export * from "./comparison";

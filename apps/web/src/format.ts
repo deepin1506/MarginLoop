@@ -7,10 +7,10 @@ export function inr(n: number, whole = false): string {
   return (whole ? inr0 : inr2).format(n);
 }
 
-/** Signed INR with a true minus sign: +₹7.31 / −₹31.53. */
+/** Signed INR with a true minus sign: +₹7.31 / −₹31.53. The invisible joiner keeps the sign on the same line as the amount. */
 export function inrSigned(n: number): string {
   if (Math.abs(n) < 0.005) return inr(0);
-  return (n > 0 ? "+" : "−") + inr(Math.abs(n));
+  return (n > 0 ? "+" : "−") + "\u2060" + inr(Math.abs(n));
 }
 
 export function count(n: number): string {

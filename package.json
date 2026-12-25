@@ -14,6 +14,7 @@
   },
   "scripts": {
     "fixtures": "tsx scripts/generate-fixtures.ts",
+    "fixtures:uploads": "tsx scripts/generate-upload-samples.ts",
     "dev": "concurrently -k -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
     "dev:api": "npm run dev -w @marginloop/server",
     "dev:web": "npm run dev -w @marginloop/web",
@@ -24,6 +25,9 @@
     "test": "vitest run",
     "bench": "tsx scripts/bench.ts",
     "typecheck": "tsc -p packages/core && tsc -p apps/server && tsc -p apps/web",
+    "gemini:check": "tsx scripts/check-gemini.ts",
+    "critic:check": "tsx scripts/check-critic.ts",
+    "gemini:probe": "tsx scripts/probe-gemini.ts",
     "gemini:models": "tsx scripts/list-gemini-models.ts"
   },
   "devDependencies": {
@@ -32,6 +36,7 @@
     "esbuild": "^0.25.0",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0",
-    "vitest": "^3.2.0"
+    "vitest": "^3.2.0",
+    "write-excel-file": "^4.1.23"
   }
 }

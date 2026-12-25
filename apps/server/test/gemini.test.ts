@@ -13,12 +13,12 @@ const engine = new Engine(join(ROOT, "fixtures"));
 const evidence = buildEvidence(engine);
 
 /** Stub SDK client: records the request and replies with canned JSON text, like the real API. */
-function stubClient(reply: string) {
+function stubClient(reply: string, modelVersion?: string) {
   const calls: Parameters<GenerateContentClient["generateContent"]>[0][] = [];
   const client = {
     generateContent: async (req: (typeof calls)[number]) => {
       calls.push(req);
-      return { text: reply } as Awaited<ReturnType<GenerateContentClient["generateContent"]>>;
+      return { text: reply, modelVersion } as Awaited<ReturnType<GenerateContentClient["generateContent"]>>;
     },
   } as GenerateContentClient;
   return { client, calls };
@@ -59,5 +59,16 @@ describe("GeminiDrafter (stubbed SDK)", () => {
     const { client } = stubClient("Sure! Here is your ticket:");
     const res = await new GeminiDrafter("k", "m", "sys", { client }).draft(evidence);
     expect(checkDraft(res.raw, evidence).ok).toBe(false);
+  });
+
+  it("records modelVersion when returned and falls back to requested model otherwise", async () => {
+    const good = JSON.stringify((await new FakeDrafter().draft(evidence)).raw);
+    const redirected = stubClient(good, "gemini-helium-001");
+    const res1 = await new GeminiDrafter("k", "gemini-helium", "sys", { client: redirected.client }).draft(evidence);
+    expect(res1.drafter).toEqual({ kind: "gemini", model: "gemini-helium-001" });
+
+    const missing = stubClient(good);
+    const res2 = await new GeminiDrafter("k", "gemini-helium", "sys", { client: missing.client }).draft(evidence);
+    expect(res2.drafter).toEqual({ kind: "gemini", model: "gemini-helium" });
   });
 });

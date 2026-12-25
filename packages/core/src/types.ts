@@ -61,7 +61,7 @@ export interface Seller {
   sellerId: string;
   name: string;
   city: string;
-  synthetic: true;
+  synthetic: boolean; // true for the demo seller, false for an uploaded sheet
   note: string;
 }
 
@@ -83,6 +83,7 @@ export interface Dataset {
   baseline: PeriodInput; // P1
   current: PeriodInput; // P2
   trial?: PeriodInput; // later settlement, loaded on demand
+  control?: PeriodInput; // same dates as the trial, kept in the old box
   trialConfig: {
     fromBox: string;
     toBox: string;

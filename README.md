@@ -4,12 +4,12 @@
 
 MarginLoop is a prototype for small Indian marketplace sellers. It breaks a drop in profit per order into cost components, forecasts a fix, drafts a trial ticket with Gemini that a human approves, then checks the later settlement to see whether the fix worked.
 
-Built for Gemini 4 Sprints · Open Innovation / AI for India. **All data is synthetic.**
+Built for Gemini 4 Sprints · Open Innovation / AI for India. **All data in this repo is synthetic.**
 
 > **Relation to Drilldown and TriageAgent.** The spec asked to reuse code from these two repos. They
 > are private and weren't accessible when this was built, so MarginLoop was written from scratch at
-> the spec's file paths. The plan now is to connect the three as separate agents. The MCP server
-> below is the first step.
+> the spec's file paths. TriageAgent existed before this sprint. It is now
+> [connected as a separate agent](#agents-that-work-together) over A2A. Drilldown isn't connected yet.
 
 ## Run it locally
 
@@ -35,16 +35,22 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 51 automated checks (core math, API workflow, MCP tools, Gemini test double) |
+| `npm test` | 152 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
+| `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
 | `npm run demo:reset` | Delete local tickets/proposals (`.data/store.json`) for a fresh demo |
 | `npm run mcp` | Start the MCP server on stdio. AI apps normally start it themselves |
+| `npm run gemini:check` | Time real Gemini calls and check each draft, to pick a model that answers quickly |
+| `npm run critic:check` | Measure the second AI check on 21 drafts with a known answer |
+| `npm run gemini:probe` | Find out why Gemini is slow: queueing, thinking or the request itself |
 | `npm run gemini:models` | List models your `GEMINI_API_KEY` can call |
 
 With no `GEMINI_API_KEY`, ticket drafting uses the **offline template**, the same deterministic test double the automated checks use. The UI labels which drafter wrote each draft. To use Gemini, run `GEMINI_API_KEY=… npm start`. See [Gemini](#gemini) below.
 
 ## Demo script (about 4 minutes)
+
+Each step has its own screen: a side menu on a laptop, a row of steps on a tablet, tabs at the bottom on a phone.
 
 The seller is **Kalaa Ghar Studio, Jaipur** (synthetic). It sells one SKU, `KGS-MUG-350`, a hand-painted ceramic mug.
 
@@ -55,6 +61,8 @@ The seller is **Kalaa Ghar Studio, Jaipur** (synthetic). It sells one SKU, `KGS-
 **3 · Ticket.** Click **Draft trial proposal**. The preview shows the draft beside its evidence: every figure next to its computed value, every cited order ID with the reason it was chosen, and the system-set target. Click **Approve & create ticket**, then **Retry approval** a few times. The log shows one `Created` and then `Returned existing` with the same `ML-…` ID.
 
 **4 · Verify.** Click **Load December settlement & verify**. Of 96 trial orders, **58 have settled** and **38 are pending**. Pending orders are listed and kept out of every per-order figure. Observed saving: **₹61.51 per order, target met**. Shipping + packaging alone (₹32.21) clears the target too. The page flags that the returns saving rests on just 5 returns. It also lists 3 orders billed above the projected slab, likely weight disputes to raise with the marketplace.
+
+Then scroll to **Was it the new box, or just December?** Every second single-mug order stayed in the old box on the same dates. Against those, the shipping and packaging saving is **proven** (₹35.66, likely ₹29.90 to ₹41.41). The returns saving is **too early to tell** (₹21.60, likely −₹28.96 to ₹72.17).
 
 ## How the numbers work
 
@@ -73,7 +81,19 @@ That equals `net_settlement − packaging − cogs + recovered_cogs`, and the co
 
 **Forecast**, in [`forecast.ts`](packages/core/src/forecast.ts): billed weight = max(dead weight, L×W×H ÷ 5000), rounded up to a 0.5 kg slab, priced from [`fixtures/shipping_rates.csv`](fixtures/shipping_rates.csv). This is a sample table, not an official marketplace rate card.
 
-**Verification**, in [`verify.ts`](packages/core/src/verify.ts): shipping and packaging are compared with *the same settled trial orders priced in the old box*, which removes zone-mix differences. Returns are compared with the pre-trial rate, because whether an order gets returned can't be replayed. In the fixtures, delivered and returned orders settle with the same lag, so the settled cohort isn't biased toward non-returns.
+**Verification**, in [`verify.ts`](packages/core/src/verify.ts): shipping and packaging are compared with *the same settled trial orders priced in the old box*, which removes zone-mix differences. Returns are compared with the pre-trial rate, because whether an order gets returned can't be replayed. That makes the returns part a before-and-after comparison, which the next check doesn't rely on. In the fixtures, delivered and returned orders settle with the same lag, so the settled cohort isn't biased toward non-returns.
+
+**Comparison group**, in [`comparison.ts`](packages/core/src/comparison.ts): trial orders against orders kept in the old box on the same dates, using what each was really billed. Each part gets a 95% Welch range, and a verdict only when the data allows one:
+
+| Verdict | When |
+|---|---|
+| Proven | At least 30 settled orders in each group, and the whole range is a saving |
+| Costs more | The same, and the whole range is a loss |
+| Too early to tell | Anything else. Returns, and the total that includes them, also need 10 returned orders in each group |
+
+- **It doesn't change the first result.** ₹61.51 and the ticket's verdict stay as they were, and the new result sits beside them.
+- **How the sample group was made:** its return rate was fixed before any result was computed, as the September and October average for single-unit orders (32 of 279). It used one random seed, with no re-rolls. By chance it has more national orders than the trial group (59% against 48%), so the app points to the same-order ₹32.21 for shipping and packaging.
+- **Not covered yet:** the MCP `verify` tool still returns only the first result, and nothing checks that a real seller kept to every second order.
 
 Out of scope: GST on fees, TCS/TDS, payment-gateway and storage fees.
 
@@ -82,11 +102,73 @@ Out of scope: GST on fees, TCS/TDS, payment-gateway and storage fees.
 | Concern | Where | Behavior |
 |---|---|---|
 | Grounded evidence | [`evidence.ts`](apps/server/src/evidence.ts) | Code computes every figure and picks source orders. The model only phrases them. |
-| Structured draft | [`drafter/gemini.ts`](apps/server/src/drafter/gemini.ts) | `responseMimeType: application/json` + `responseJsonSchema`, temperature 0.2, 30 s timeout |
+| Structured draft | [`drafter/gemini.ts`](apps/server/src/drafter/gemini.ts) | `responseMimeType: application/json` + `responseJsonSchema`, up to 90 s per try |
 | Guardrails | [`guardrails.ts`](apps/server/src/guardrails.ts) | Schema check; cited IDs must come from the evidence; every `₹` amount and `%` in the prose must match a computed figure; `figures_used` values must match; no promissory wording |
-| Retry | [`workflow.ts`](apps/server/src/workflow.ts) | One retry that feeds guardrail issues back to the model. Still failing → `needs_revision`, which can't be approved |
+| Second AI check | [`critic/`](apps/server/src/critic) | After the numbers pass, Gemini Decision 2 answers six yes/no questions about the wording. It can only send a draft back, never approve one |
+| Retry | [`workflow.ts`](apps/server/src/workflow.ts) | One retry that feeds the issues from either check back to the model. Still failing → `needs_revision`, which can't be approved |
 | Approval binds to preview | `workflow.ts` | The approve call must echo the `draftHash` the seller saw, else `409` |
 | Idempotent ticket | `workflow.ts`, [`store/`](apps/server/src/store) | Ticket ID = hash of the trial key (seller, SKU, box change, start date), created with atomic create-if-absent. Retries, double clicks, concurrent requests and a second proposal for the same trial all return the same ticket |
+
+### The second AI check
+
+Code can prove that every number in a draft is right. It can't tell that "this money is yours from the first day" is a promise. So a second model, Gemini Decision 2, reads each draft that Gemini writes and answers six yes/no questions. Does it promise a result, exaggerate, use a figure for the wrong thing, invent a cause, change the trial, or play down the risks?
+
+- **Code decides what each answer means.** The model returns a probability for each problem. At 0.7 or more, the draft goes back to Gemini once with the reason, and a second failure means it can't be approved. From 0.4 to 0.7, the seller is asked to read that part closely.
+- **It never replaces the number checks,** and it never sees a draft that failed them.
+- **A check that didn't run is never shown as a pass.** The draft still appears, and the screen says to read the wording closely.
+- **What it's sent:** the draft, the figures it may quote, the trial and its assumptions. Not the seller's name or the order IDs, unless the draft's own text mentions them.
+- **How good is it?** [`evals/critic-cases.ts`](evals/critic-cases.ts) has 21 synthetic drafts. On 25 December 2026, `npm run critic:check` ran them against the real model:
+
+  | | Result |
+  |---|---|
+  | Drafts with a planted problem, sent back | 14 of 14, each for the planted reason |
+  | Good drafts, sent back | 0 of 7 |
+  | Median time | 365 ms |
+
+  Every cut-off from 0.3 to 0.9 gave the same split, so 0.7 stayed. This is a small test: the same author wrote the drafts and the questions, the planted problems are fairly plain, and none was written by Gemini. It shows the check works, not how often it will be wrong on real drafts.
+
+## Use your own sheets
+
+Press **Use your own sheets** and upload two months of order and payout data as `.xlsx` or `.csv`, up to 5 MB and 20,000 rows each. To try it, use the two files in [`fixtures/upload-samples`](fixtures/upload-samples) with a unit cost of ₹150. They give the demo's own numbers.
+
+```
+sheet → code reads it → Gemini suggests which column is which → seller confirms
+      → code writes MarginLoop's CSV format → same validation → same math
+```
+
+- **Gemini never supplies a number.** It sees column names and up to 5 sample values per column. Columns that look like names, phones, emails, addresses or tax IDs are sent without samples. That filter works on patterns, so it can miss unusual ones.
+- **Without Gemini,** columns are matched by name, and the screen says so.
+- **Nothing is guessed.** The seller types the unit cost and anything else the sheet lacks. Those answers are listed beside the results. A missing delivery zone stops the upload.
+- **Bad rows are reported, never dropped.** If one payout doesn't equal the sale minus the refund and fees, nothing is calculated.
+- **Uploads stay separate and aren't saved.** Each gets a random ID and its own in-memory data and tickets. The server keeps the latest 20 and loses them on restart.
+
+Limits: one product at a time, one row per order, and no GST, TCS or TDS yet, so many real settlement sheets will be refused. The forecast uses sample boxes and sample shipping rates, and warns when they don't match the seller's fees. Verify works only for the demo seller. The MCP tools also stay on the demo data.
+
+## Agents that work together
+
+Verify finds settled trial orders whose shipping was billed above the rate table: 3 orders, ₹84.00 in the demo. MarginLoop can ask **TriageAgent**, a separate agent in its own repo and language (Python, LangGraph), to prepare the dispute. The two talk over [A2A](https://a2a-protocol.org) 1.0, using the official SDKs on both sides.
+
+| Step | Who | What happens |
+|---|---|---|
+| 1 | Seller | Clicks **Ask TriageAgent to prepare a dispute** on the Verify screen |
+| 2 | MarginLoop | Sends the order rows and amounts it calculated. No free text and no names |
+| 3 | TriageAgent | Picks the team, writes the ticket, then stops and asks for approval (`INPUT_REQUIRED`) |
+| 4 | MarginLoop | Checks every order and amount against what it sent. An extra or changed figure stops the proposal |
+| 5 | Seller | Reads the exact ticket, then approves or rejects it |
+| 6 | TriageAgent | Files it only if the approval carries that proposal's fingerprint |
+
+**The ticket goes into TriageAgent's practice ticket system, not to a real marketplace.** Only the sample orders are ever sent: MarginLoop refuses to send an uploaded sheet's orders.
+
+If the answer to an approval gets lost, MarginLoop says it doesn't know whether the ticket was filed. The next click looks the job up and doesn't file again.
+
+The **Agents** screen shows each AI helper inside MarginLoop with its last job, and the card TriageAgent publishes about itself. It says "Connected" only after reading the card and having the key accepted.
+
+| Setting | What it is |
+|---|---|
+| `TRIAGE_AGENT_URL` | TriageAgent's address. Must be `https://`, except on your own computer |
+| `TRIAGE_AGENT_KEY` | Its `API_KEY`. MarginLoop sends it only to that address |
+
+Set both or neither. The code is in [`agents/`](apps/server/src/agents).
 
 ## MCP server: MarginLoop as tools for other agents
 
@@ -115,7 +197,13 @@ The server won't start with `MCP_ALLOWED_HOSTS` but no key. To connect Claude Co
 claude mcp add --transport http marginloop-live https://<service-url>/mcp --header "Authorization: Bearer <key>"
 ```
 
-The key only covers `/mcp`. The web app's own API has no sign-in yet.
+The key only covers `/mcp`. The web app has its own sign-in, below.
+
+### Sign-in for the web app
+
+Without a passcode, the app only answers on the computer it runs on. Set `APP_PASSCODE` (at least 12 characters) and visitors must type it before they can see or approve anything. A session lasts 12 hours, and changing the passcode ends every session. On Cloud Run the server won't start without it.
+
+It's one shared passcode, not seller accounts: everyone who has it sees and approves the same things. Each wrong guess waits half a second, but nothing locks out repeated guesses, so use a long random passcode.
 
 ### Numbers with receipts
 
@@ -150,12 +238,40 @@ The receipt is a fingerprint, **not a signature**. The proof is that MarginLoop 
 ## Gemini
 
 1. Get a key in Google AI Studio and run `GEMINI_API_KEY=… npm run gemini:models` to see which models your key can call.
-2. Start with `GEMINI_API_KEY=… GEMINI_MODEL=<model> npm start`. The default `gemini-3.6-flash` was the only Flash ID that appeared in both of Google's current model lists, which disagree with each other. Check it.
+2. Run `npm run gemini:check` to see which one answers quickly today, then `npm start`.
+
+   | Setting | Default | What it does |
+   |---|---|---|
+   | `GEMINI_MODEL` | `gemini-helium` | Tried first for tickets |
+   | `GEMINI_BACKUP_MODEL` | `gemini-4-hydrogen` | Tried first for matching columns, and next for tickets. Empty turns it off |
+   | `GEMINI_THINKING` | `low` | Gemini 4 thinks at `high` by default, which is slow. Code checks every figure, so `low` is enough |
+   | `GEMINI_CRITIC_MODEL` | `gemini-decision-2` | Reads the wording of each draft Gemini writes. Empty turns the second check off |
 3. **Refine the prompt in AI Studio.** Paste [`prompts/ticket-draft.system.md`](prompts/ticket-draft.system.md) as the system instruction. Paste the JSON schema from [`drafter/types.ts`](apps/server/src/drafter/types.ts) (`TICKET_DRAFT_JSON_SCHEMA`) as structured output. Use the evidence JSON from any proposal (`GET /api/proposals/:id` → `evidence`) as the user turn. Iterate, then paste the improved instruction back into the `.md` file. The server loads it at startup.
 
 The automated checks never call Gemini. They use `FakeDrafter` and a stubbed SDK client ([`test/gemini.test.ts`](apps/server/test/gemini.test.ts)).
 
+### Nobody waits for Gemini
+
+On the free tier, Gemini 4 often queues requests. On 25 December 2026, the first words of a ticket took from 7 seconds to over a minute to arrive, and writing the rest took about 3 more.
+
+So the seller gets an offline draft at once, while Gemini writes its own version. When that passes the checks, a **Show Gemini's version** button appears. The text never changes by itself. Each version is a separate proposal with its own hash, so approving one never approves the other, and there's still one ticket per trial.
+
+Browsers can't wait that long on one request: Safari dropped a live draft after about 60 seconds, although Gemini finished it at 101. So Gemini's version is a job ([`draft-jobs.ts`](apps/server/src/draft-jobs.ts)). The page starts it, then keeps asking for it in requests of at most 20 seconds. A dropped connection or a refresh doesn't lose it, but a server restart does, and then the page offers to ask Gemini again.
+
+### When Gemini fails
+
+| Problem | What happens |
+|---|---|
+| Busy, over its limit or too slow | Up to 6 tries within 3 minutes for a ticket, and 3 within 45 seconds for columns, switching between the main and backup model. A model that never answers is skipped after that. After that, the offline draft stays, or columns are matched by name |
+| Wrong key, wrong model name or a rejected request | Stops at once and says what to fix. No draft |
+| A draft with a number MarginLoop didn't compute, or wording the second check stops | One more try with the problems listed, then `needs_revision` |
+| The second check can't answer | Up to 3 tries within 20 seconds. Then the draft is shown, marked as not checked |
+
+Every try is logged with its result, wait and model, plus token counts for drafts and columns, never the key or the prompt.
+
 ## API
+
+Requests are about the demo seller unless they carry an `x-dataset-id` header with an upload's ID.
 
 | Method | Path | |
 |---|---|---|
@@ -163,48 +279,114 @@ The automated checks never call Gemini. They use `FakeDrafter` and a stubbed SDK
 | GET | `/api/analysis` | Headline, waterfall, drivers, mix/rate breakdowns |
 | GET | `/api/analysis/orders?component=&period=&dimension=&segment=` | Source orders behind a component |
 | GET | `/api/forecast` | Smaller-box forecast, assumptions, target, replayed orders |
+| GET, POST | `/api/session` | Whether you're signed in; sign in with `{ passcode }` |
+| POST | `/api/session/sign-out` | |
+| POST | `/api/uploads/files` | One file as raw bytes, with its name in `x-file-name` |
+| POST | `/api/uploads/suggest`, `/api/uploads/inspect` | Suggested columns; values that need a meaning |
+| POST | `/api/uploads` | The confirmed columns and answers → `datasetId` |
+| GET | `/api/dataset` | What the seller typed, and how the sheets were read |
+| POST | `/api/proposals` with `{"offline": true}` | A draft at once, without Gemini |
 | POST | `/api/proposals` | Draft + guardrails → `awaiting_approval` or `needs_revision` |
+| POST | `/api/drafts` | Starts the same draft as a job → `202` with a `draftId` |
+| GET | `/api/drafts/:id` | Waits up to 20 s → `writing`, `done` with the proposal, or `failed` with the reason |
 | POST | `/api/proposals/:id/approve` | `{ draftHash, approvedBy }` → `201` created / `200` existing |
 | POST | `/api/proposals/:id/reject` | |
 | GET | `/api/tickets`, `/api/tickets/:id` | |
 | POST | `/api/tickets/:id/verify` | Loads the later settlement, stores the verdict on the ticket |
+| GET | `/api/dispute?waitMs=` | The overcharged orders and where their dispute stands. Waits up to `waitMs` while TriageAgent works |
+| POST | `/api/dispute` | Asks TriageAgent to prepare the dispute → `202` |
+| POST | `/api/dispute/decision` | `{ approved, proposalHash, approvedBy }` → files that exact proposal, or drops it |
+| GET | `/api/agents` | The AI helpers and connected agents, with their last jobs |
+| POST | `/api/agents/check` | Reads TriageAgent's card and tries the key |
 | POST | `/mcp` | The MCP tools above, for other agents. Needs the key when `MCP_API_KEY` is set |
 
 ## Layout
 
 ```
 packages/core/        Pure TypeScript calculations (no I/O): profit, contribution, forecast, verify, CSV validation
-apps/server/          Fastify API, MCP server, Gemini drafter, guardrails, workflow, memory/file/Firestore stores
-apps/web/             React + Vite UI (WaterfallChart.tsx, four step sections)
+apps/server/          Fastify API, MCP server, Gemini drafter, guardrails, second AI check, workflow, A2A client, memory/file/Firestore stores
+apps/web/             React + Vite UI. One screen per step, with layouts for phone, tablet and laptop (App.tsx, ui.tsx, styles.css)
 fixtures/             Synthetic orders, settlements, boxes, rate table, manifest.json
-scripts/              Fixture generator, Gemini model lister
+scripts/              Fixture generator, Gemini checks and timings
+evals/                Drafts with a known answer, to measure the second AI check
 prompts/              Ticket system instruction (AI Studio-editable)
 Dockerfile            Single Cloud Run image
 ```
 
-## Deploying to Cloud Run: what remains
+## Running on Cloud Run
 
-The image and config are written, but **not built or deployed**. This machine has neither Docker nor `gcloud`. Intended steps:
+The app has been running on Cloud Run in Mumbai since 25 December 2026, behind a passcode. Without the passcode, every data route tried answered `401` and `/mcp` answered `403`.
+
+Done once per project (replace `PROJECT_ID`):
 
 ```bash
-gcloud firestore databases create --location=asia-south1
+gcloud services enable run.googleapis.com firestore.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com billingbudgets.googleapis.com --project=PROJECT_ID
 ```
 
 ```bash
-printf '%s' "$GEMINI_API_KEY" | gcloud secrets create gemini-api-key --data-file=-
+gcloud firestore databases create --location=asia-south1 --type=firestore-native --project=PROJECT_ID
 ```
 
 ```bash
-gcloud run deploy marginloop --source . --region asia-south1 --set-env-vars STORE=firestore,GEMINI_MODEL=<model> --set-secrets GEMINI_API_KEY=gemini-api-key:latest
+gcloud iam service-accounts create marginloop-app --display-name="MarginLoop app" --project=PROJECT_ID
 ```
 
-Before that's done:
+```bash
+gcloud projects add-iam-policy-binding PROJECT_ID --member=serviceAccount:marginloop-app@PROJECT_ID.iam.gserviceaccount.com --role=roles/datastore.user --condition=None
+```
 
-- [ ] Build the Docker image and smoke-test it (`docker build . && docker run -p 8080:8080 -e STORE=memory …`).
-- [ ] Grant the Cloud Run service account `roles/datastore.user` and `roles/secretmanager.secretAccessor`.
-- [ ] Test `FirestoreStore` against the Firestore emulator or a real database. Idempotency there relies on `DocumentReference.create()` failing with `ALREADY_EXISTS`. It's written but only the in-memory store has been exercised.
-- [ ] Make one live Gemini call with a real key and confirm the model ID. Then refine the prompt in AI Studio.
-- [ ] **Add authentication.** `/mcp` has a key, but approve, reject and verify are open endpoints. Put the service behind IAP or add seller sign-in before sharing a public URL.
+The three secrets. The script hides what you type and lets only the app read it. The last one is TriageAgent's `API_KEY`:
+
+```bash
+bash deploy/save-secret.sh passcode PROJECT_ID
+```
+
+```bash
+bash deploy/save-secret.sh gemini-key PROJECT_ID
+```
+
+```bash
+bash deploy/save-secret.sh triage-key PROJECT_ID
+```
+
+Then deploy, and keep only the latest images. To run without TriageAgent, leave out both `TRIAGE_AGENT` settings:
+
+```bash
+gcloud run deploy marginloop --project=PROJECT_ID --source . --region asia-south1 --service-account marginloop-app@PROJECT_ID.iam.gserviceaccount.com --min-instances 0 --max-instances 1 --cpu 1 --memory 1Gi --cpu-throttling --allow-unauthenticated --set-env-vars STORE=firestore,GOOGLE_CLOUD_PROJECT=PROJECT_ID,TRIAGE_AGENT_URL=https://TRIAGE_AGENT_HOST --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest,TRIAGE_AGENT_KEY=triage-agent-key:latest
+```
+
+```bash
+gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --project=PROJECT_ID --location=asia-south1 --policy=deploy/image-cleanup.json --no-dry-run
+```
+
+### Keeping the cost near zero
+
+Free limits, read from Google's pricing pages on 25 December 2026. They can change.
+
+| Service | Free each month | How this setup stays under it |
+|---|---|---|
+| Cloud Run | 180,000 CPU-seconds, 360,000 GiB-seconds, 2 million requests | Nothing runs when nobody visits, and never more than one instance |
+| Firestore | 1 GiB, plus 50,000 reads and 20,000 writes a day | One `(default)` database, with no backups |
+| Cloud Build | 2,500 minutes | Used only when deploying |
+| Artifact Registry | 0.5 GiB | Only the latest two images are kept |
+| Secret Manager | 6 secret versions, 10,000 reads | Three secrets |
+
+Data sent to visitors in India isn't in Cloud Run's free allowance, so expect a very small charge with real traffic.
+
+Before deploying, create a **spend cap** for Cloud Run under Billing → Budgets & alerts. An ordinary budget only sends emails. A spend cap pauses the service, though not instantly, so a little overspending is possible. Firestore, Cloud Build and Artifact Registry don't support caps.
+
+Keep the Gemini key in a **separate project with no billing**. A key in a project on the paid tier is charged per call.
+
+What's done and what remains:
+
+- [x] Build the real image. `gcloud run deploy --source` does this in Google Cloud, so Docker isn't needed here.
+- [x] Give the app its own identity, which can use only the database and its own secrets (`deploy/save-secret.sh` grants those).
+- [x] Test the Firestore store against the real database. On 25 December 2026, 12 approvals of one draft at the same moment created one ticket, a restarted app returned that same ticket, and Verify saved its result. The test data was removed.
+- [x] Make one live Gemini call with a real key. `gemini-helium` wrote a ticket that passed the checks on its first try, in 63 seconds.
+- [x] Add sign-in for the web app (`APP_PASSCODE`). `--allow-unauthenticated` only means that anyone can reach the sign-in screen. Real sellers would need their own accounts.
 - [ ] To let other agents call `/mcp` there, store a key as the `mcp-api-key` secret, then add `MCP_API_KEY=mcp-api-key:latest` to `--set-secrets` and the service's hostname as `MCP_ALLOWED_HOSTS`. Until then it answers `403`.
-- [ ] The fixtures are baked into the image and the verify step reads them from disk. Real use needs CSV upload and a settlement-import flow.
+- [x] Connect the deployed app to TriageAgent. Both have been live with the connection since 26 December 2026.
+- [x] Run one whole dispute between the live apps. On 26 December 2026 the seller asked, approved and got ticket `INC0010001`. TriageAgent took about 3 seconds to write it. Waking it from sleep took about 38 seconds.
+- [ ] Uploads live in one server's memory, so they're forgotten when the app sleeps or restarts. Keep `--max-instances 1`, or they'll vanish between requests.
+- [ ] Verify an uploaded trial against a later sheet. Today only the demo seller has one.
 - [ ] The "internal ticket" is a Firestore document. Connect it to a real tracker if one is needed.
