@@ -258,8 +258,30 @@ openssl rand -base64 18 | tr -d '\n' | gcloud secrets create app-passcode --data
 ```
 
 ```bash
-gcloud run deploy marginloop --source . --region asia-south1 --max-instances 1 --allow-unauthenticated --set-env-vars STORE=firestore --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest
+gcloud run deploy marginloop --source . --region asia-south1 --min-instances 0 --max-instances 1 --cpu 1 --memory 1Gi --cpu-throttling --allow-unauthenticated --set-env-vars STORE=firestore --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest
 ```
+
+```bash
+gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location=asia-south1 --policy=deploy/image-cleanup.json --no-dry-run
+```
+
+### Keeping the cost near zero
+
+Free limits, read from Google's pricing pages on 25 December 2026. They can change.
+
+| Service | Free each month | How this setup stays under it |
+|---|---|---|
+| Cloud Run | 180,000 CPU-seconds, 360,000 GiB-seconds, 2 million requests | Nothing runs when nobody visits, and never more than one instance |
+| Firestore | 1 GiB, plus 50,000 reads and 20,000 writes a day | One `(default)` database, with no backups |
+| Cloud Build | 2,500 minutes | Used only when deploying |
+| Artifact Registry | 0.5 GiB | Only the latest two images are kept |
+| Secret Manager | 6 secret versions, 10,000 reads | Two secrets |
+
+Data sent to visitors in India isn't in Cloud Run's free allowance, so expect a very small charge with real traffic.
+
+Before deploying, create a **spend cap** for Cloud Run under Billing → Budgets & alerts. An ordinary budget only sends emails. A spend cap pauses the service, though not instantly, so a little overspending is possible. Firestore, Cloud Build and Artifact Registry don't support caps.
+
+Keep the Gemini key in a **separate project with no billing**. A key in a project on the paid tier is charged per call.
 
 Before that's done:
 
