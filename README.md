@@ -42,6 +42,7 @@ Other commands:
 | `npm run demo:reset` | Delete local tickets/proposals (`.data/store.json`) for a fresh demo |
 | `npm run mcp` | Start the MCP server on stdio. AI apps normally start it themselves |
 | `npm run gemini:check` | Time real Gemini calls and check each draft, to pick a model that answers quickly |
+| `npm run gemini:probe` | Find out why Gemini is slow: queueing, thinking or the request itself |
 | `npm run gemini:models` | List models your `GEMINI_API_KEY` can call |
 
 With no `GEMINI_API_KEY`, ticket drafting uses the **offline template**, the same deterministic test double the automated checks use. The UI labels which drafter wrote each draft. To use Gemini, run `GEMINI_API_KEY=… npm start`. See [Gemini](#gemini) below.
