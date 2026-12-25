@@ -173,3 +173,12 @@ select, input { border: 1px solid var(--border); background: var(--surface-1); c
 .two-col { display: grid; grid-template-columns: 1fr 1.4fr; gap: 20px; }
 
 footer { margin-top: 20px; }
+
+/* Sign-in */
+.sign-in { min-height: 100vh; min-height: 100dvh; display: grid; place-content: center; justify-items: center; padding: 16px; }
+.sign-in form { width: min(360px, calc(100vw - 32px)); margin: 0; display: grid; gap: 12px; }
+.sign-in form p { margin: 0; }
+.sign-in label { font-size: 14px; font-weight: 600; margin-top: 4px; }
+.sign-in input { font-size: 16px; padding: 10px 12px; border: 1px solid var(--baseline); border-radius: 8px; background: var(--page); color: var(--text-primary); }
+.sign-in button { padding: 10px 14px; }
+.sign-out { text-align: center; padding: 0 16px 28px; }

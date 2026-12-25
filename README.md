@@ -35,7 +35,7 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 51 automated checks (core math, API workflow, MCP tools, Gemini test double) |
+| `npm test` | 58 automated checks (core math, API workflow, sign-in, MCP tools, Gemini test double) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run demo:reset` | Delete local tickets/proposals (`.data/store.json`) for a fresh demo |
@@ -115,7 +115,13 @@ The server won't start with `MCP_ALLOWED_HOSTS` but no key. To connect Claude Co
 claude mcp add --transport http marginloop-live https://<service-url>/mcp --header "Authorization: Bearer <key>"
 ```
 
-The key only covers `/mcp`. The web app's own API has no sign-in yet.
+The key only covers `/mcp`. The web app has its own sign-in, below.
+
+### Sign-in for the web app
+
+Set `APP_PASSCODE` (at least 12 characters) and visitors must type it before they can see or approve anything. A session lasts 12 hours, and changing the passcode ends every session. Without it the app is open, which is fine on your own computer. On Cloud Run the server won't start without it.
+
+It's one shared passcode, not seller accounts: everyone who has it sees and approves the same things. Each wrong guess waits half a second, but nothing locks out repeated guesses, so use a long random passcode.
 
 ### Numbers with receipts
 
@@ -163,6 +169,8 @@ The automated checks never call Gemini. They use `FakeDrafter` and a stubbed SDK
 | GET | `/api/analysis` | Headline, waterfall, drivers, mix/rate breakdowns |
 | GET | `/api/analysis/orders?component=&period=&dimension=&segment=` | Source orders behind a component |
 | GET | `/api/forecast` | Smaller-box forecast, assumptions, target, replayed orders |
+| GET, POST | `/api/session` | Whether you're signed in; sign in with `{ passcode }` |
+| POST | `/api/session/sign-out` | |
 | POST | `/api/proposals` | Draft + guardrails → `awaiting_approval` or `needs_revision` |
 | POST | `/api/proposals/:id/approve` | `{ draftHash, approvedBy }` → `201` created / `200` existing |
 | POST | `/api/proposals/:id/reject` | |
@@ -195,7 +203,11 @@ printf '%s' "$GEMINI_API_KEY" | gcloud secrets create gemini-api-key --data-file
 ```
 
 ```bash
-gcloud run deploy marginloop --source . --region asia-south1 --set-env-vars STORE=firestore,GEMINI_MODEL=<model> --set-secrets GEMINI_API_KEY=gemini-api-key:latest
+openssl rand -base64 18 | tr -d '\n' | gcloud secrets create app-passcode --data-file=-
+```
+
+```bash
+gcloud run deploy marginloop --source . --region asia-south1 --set-env-vars STORE=firestore,GEMINI_MODEL=<model> --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest
 ```
 
 Before that's done:
@@ -204,7 +216,7 @@ Before that's done:
 - [ ] Grant the Cloud Run service account `roles/datastore.user` and `roles/secretmanager.secretAccessor`.
 - [ ] Test `FirestoreStore` against the Firestore emulator or a real database. Idempotency there relies on `DocumentReference.create()` failing with `ALREADY_EXISTS`. It's written but only the in-memory store has been exercised.
 - [ ] Make one live Gemini call with a real key and confirm the model ID. Then refine the prompt in AI Studio.
-- [ ] **Add authentication.** `/mcp` has a key, but approve, reject and verify are open endpoints. Put the service behind IAP or add seller sign-in before sharing a public URL.
+- [x] Add sign-in for the web app (`APP_PASSCODE`). Real sellers would need their own accounts.
 - [ ] To let other agents call `/mcp` there, store a key as the `mcp-api-key` secret, then add `MCP_API_KEY=mcp-api-key:latest` to `--set-secrets` and the service's hostname as `MCP_ALLOWED_HOSTS`. Until then it answers `403`.
 - [ ] The fixtures are baked into the image and the verify step reads them from disk. Real use needs CSV upload and a settlement-import flow.
 - [ ] The "internal ticket" is a Firestore document. Connect it to a real tracker if one is needed.

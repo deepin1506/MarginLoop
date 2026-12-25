@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
 import { COMPONENTS, DataError, DIMENSIONS, sourceOrders, type ComponentKey, type DimensionKey } from "@marginloop/core";
+import { registerAuth, type AuthOptions } from "./auth";
 import type { Drafter } from "./drafter/types";
 import type { Engine } from "./engine";
 import { registerMcp, type McpHttpOptions } from "./mcp/http";
@@ -14,6 +15,7 @@ export interface AppDeps {
   drafter: Drafter;
   webDist?: string;
   mcp?: McpHttpOptions;
+  auth?: AuthOptions;
   logger?: boolean;
   now?: () => Date;
 }
@@ -32,6 +34,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (status >= 500) app.log.error(err);
     return reply.status(status).send({ error: status >= 500 ? "Internal error" : (err as Error).message });
   });
+
+  // Must come before the routes: every /api route after this needs a signed-in visitor.
+  registerAuth(app, deps.auth);
 
   app.get("/api/health", async () => ({
     ok: true,
