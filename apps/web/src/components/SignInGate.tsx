@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, SIGNED_OUT_EVENT } from "../api";
+import { Brand } from "./ui";
+
+/** Signs the visitor out. Null when the server has no passcode. */
+const SignOutContext = createContext<(() => void) | null>(null);
+export const useSignOut = () => useContext(SignOutContext);
 
 interface Session {
   required: boolean;
@@ -69,10 +74,8 @@ export function SignInGate({ children }: { children: ReactNode }) {
     return (
       <main className="sign-in">
         <form className="card" onSubmit={submit}>
-          <div className="brand">
-            <span className="logo" aria-hidden>◔</span> MarginLoop
-          </div>
-          <p className="muted">See why your profit per order fell, and whether your fix worked.</p>
+          <Brand />
+          <h1>See why your profit per order fell, and whether your fix worked.</h1>
           <label htmlFor="passcode">Passcode</label>
           <input id="passcode" type="password" autoComplete="current-password" autoFocus required value={passcode} onChange={(e) => setPasscode(e.target.value)} />
           {error && <p className="badge bad" role="alert">{error}</p>}
@@ -83,14 +86,9 @@ export function SignInGate({ children }: { children: ReactNode }) {
   }
 
   return (
-    <>
+    <SignOutContext value={session.required ? signOut : null}>
+      {error && <p className="badge bad" role="alert">{error}</p>}
       {children}
-      {session.required && (
-        <div className="sign-out">
-          <button className="link" onClick={signOut}>Sign out</button>
-          {error && <span className="badge bad" role="alert">{error}</span>}
-        </div>
-      )}
-    </>
+    </SignOutContext>
   );
 }

@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { inr } from "../format";
+import { PageHead } from "./ui";
 import type { AllowedFigure, ApproveResult, Health, Proposal, Ticket } from "../types";
 
 interface Props {
@@ -84,6 +85,7 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
       setProposal((p) => (p ? { ...p, status: "approved", ticketId: res.ticket.ticketId } : p));
       stopWaiting();
       onTicket(res.ticket);
+      window.scrollTo(0, 0); // the new ticket is at the top
     });
 
   const reject = () =>
@@ -96,28 +98,59 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
   const figures = new Map(proposal?.evidence.allowedFigures.map((f) => [f.key, f]));
   const why = new Map(proposal?.evidence.sourceOrders.map((o) => [o.orderId, o.why]));
 
-  return (
-    <section className="card" id="ticket">
-      <header className="section-head">
-        <span className="step-num">3</span>
-        <div>
-          <h2>Draft the trial ticket and approve it</h2>
-          <p className="muted">
-            Gemini writes the words. Every figure and order ID is checked against the computed evidence before you see it.
-            {health && <> Drafter: <b>{drafterLabel(health.drafter)}</b>.</>}
-          </p>
+  const ticketCard = ticket && (
+    <section className="ticket-card" aria-label="Ticket">
+      <div>
+        <span className="mono ticket-id">{ticket.ticketId}</span> <span className={`status status-${ticket.status}`}>{ticket.status.replace(/_/g, " ")}</span>
+      </div>
+      <div><b>{ticket.title}</b></div>
+      <div className="muted small">
+        Approved by {ticket.approvedBy} · {new Date(ticket.createdAt).toLocaleString("en-IN")} · from {ticket.proposalId}
+      </div>
+      {proposal?.status === "approved" && (
+        <div className="actions">
+          <button onClick={approve} disabled={!!busy}>Retry approval</button>
+          <span className="muted small">Retrying returns the same ticket. It never creates a second one.</span>
         </div>
-      </header>
+      )}
+      {approvals.length > 0 && (
+        <ol className="approval-log small">
+          {approvals.map((r, i) => (
+            <li key={i}>
+              {r.created ? "Created" : "Returned existing"} <span className="mono">{r.ticket.ticketId}</span> · {r.note}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+
+  return (
+    <>
+      <PageHead title="Draft the trial ticket and approve it">
+        Gemini writes the words. Every figure and order ID is checked against the computed evidence before you see it.
+        {health && <> Drafter: {drafterLabel(health.drafter)}.</>}
+      </PageHead>
+
+      {ticketCard}
 
       {!proposal && (
-        <button className="primary" onClick={draft} disabled={!!busy}>
-          {busy === "draft" ? "Drafting…" : "Draft trial proposal"}
-        </button>
+        <section className="card empty">
+          <h2>{ticket ? "Want to read another draft?" : "Nothing changes until you approve"}</h2>
+          <p className="muted">
+            {ticket
+              ? "This trial already has its ticket. Approving another draft returns the same one."
+              : "The draft explains the problem, the smaller-box trial and its risks. You read it, then approve or reject it."}
+          </p>
+          <button className={ticket ? undefined : "primary"} onClick={draft} disabled={!!busy}>
+            {busy === "draft" ? "Drafting…" : "Draft trial proposal"}
+          </button>
+        </section>
       )}
       {error && <p className="badge bad" role="alert">{error}</p>}
 
       {proposal && (
-        <div className="review">
+        <section className="card review">
           <div className="review-meta">
             <span className={`status status-${proposal.status}`}>{proposal.status.replace("_", " ")}</span>
             <span className="muted small">
@@ -161,14 +194,14 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
           {proposal.draft && (
             <div className="review-grid">
               <article className="draft">
-                <h3>{proposal.draft.title}</h3>
-                <h4>Problem</h4>
+                <h2>{proposal.draft.title}</h2>
+                <h3>Problem</h3>
                 <p>{proposal.draft.problem}</p>
-                <h4>Proposal</h4>
+                <h3>Proposal</h3>
                 <p>{proposal.draft.proposal}</p>
-                <h4>Expected impact</h4>
+                <h3>Expected impact</h3>
                 <p>{proposal.draft.expected_impact}</p>
-                <h4>Risks</h4>
+                <h3>Risks</h3>
                 <ul>
                   {proposal.draft.risks.map((r) => (
                     <li key={r}>{r}</li>
@@ -177,17 +210,17 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
               </article>
 
               <aside className="evidence">
-                <h4>Success target (set by the system)</h4>
+                <h3>Success target (set by the system)</h3>
                 <p className="target">{proposal.target.description}</p>
 
-                <h4>Forecast</h4>
+                <h3>Forecast</h3>
                 <p>
                   {proposal.forecastSummary.fromBox} → {proposal.forecastSummary.toBox}: {inr(proposal.forecastSummary.savingsPerOrder.total)} per
                   order on {proposal.forecastSummary.eligibleOrders} eligible orders (shipping {inr(proposal.forecastSummary.savingsPerOrder.shipping)},
                   packaging {inr(proposal.forecastSummary.savingsPerOrder.packaging)}, returns {inr(proposal.forecastSummary.savingsPerOrder.returns)}).
                 </p>
 
-                <h4>Figures quoted ✓ match computed values</h4>
+                <h3>Figures quoted ✓ match computed values</h3>
                 <table className="data compact">
                   <tbody>
                     {proposal.draft.figures_used.map((f) => {
@@ -202,7 +235,7 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
                   </tbody>
                 </table>
 
-                <h4>Cited source orders ✓ from the evidence</h4>
+                <h3>Cited source orders ✓ from the evidence</h3>
                 <ul className="order-cites">
                   {proposal.draft.cited_order_ids.map((id) => (
                     <li key={id}>
@@ -237,35 +270,9 @@ export function TicketSection({ health, ticket, onTicket, defaultApprover }: Pro
               <button onClick={draft} disabled={!!busy}>Draft again</button>
             </div>
           )}
-        </div>
+        </section>
       )}
 
-      {ticket && (
-        <div className="ticket-card">
-          <div>
-            <span className="mono ticket-id">{ticket.ticketId}</span> <span className={`status status-${ticket.status}`}>{ticket.status.replace(/_/g, " ")}</span>
-          </div>
-          <div><b>{ticket.title}</b></div>
-          <div className="muted small">
-            Approved by {ticket.approvedBy} · {new Date(ticket.createdAt).toLocaleString("en-IN")} · from {ticket.proposalId}
-          </div>
-          {proposal?.status === "approved" && (
-            <div className="actions">
-              <button onClick={approve} disabled={!!busy}>Retry approval</button>
-              <span className="muted small">Retrying returns the same ticket. It never creates a second one.</span>
-            </div>
-          )}
-          {approvals.length > 0 && (
-            <ol className="approval-log small">
-              {approvals.map((r, i) => (
-                <li key={i}>
-                  {r.created ? "Created" : "Returned existing"} <span className="mono">{r.ticket.ticketId}</span> · {r.note}
-                </li>
-              ))}
-            </ol>
-          )}
-        </div>
-      )}
-    </section>
+    </>
   );
 }

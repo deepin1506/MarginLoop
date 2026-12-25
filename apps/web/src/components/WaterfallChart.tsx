@@ -3,9 +3,10 @@
 // Polarity encoding: blue raises profit, red lowers it, neutral ink for totals. Sign is also carried
 // by bar direction and the +/− label, so color is never the only cue.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { inr, inrSigned } from "../format";
 import type { Waterfall } from "../types";
+import { DataTable } from "./ui";
 
 const SHORT: Record<string, string> = {
   listValue: "List value",
@@ -37,9 +38,25 @@ interface Props {
   onSelect?: (key: string) => void;
 }
 
-const W = 760;
-const H = 320;
-const M = { top: 28, right: 12, bottom: 46, left: 56 };
+const H = 330;
+const M = { top: 28, right: 8, bottom: 34, left: 52 };
+/** Below this width the column labels would collide, so the bars lie on their side, one per row. */
+const MIN_COLUMNS = 700;
+
+/** The chart's width in pixels. It draws at that size, so its text never shrinks. */
+function useWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(860);
+  useEffect(() => {
+    const el = ref.current!;
+    const measure = () => el.clientWidth > 0 && setWidth(el.clientWidth); // 0 while its screen is hidden
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
 
 function niceStep(range: number): number {
   const raw = range / 5;
@@ -61,6 +78,7 @@ function barPath(x: number, y0: number, y1: number, w: number, r = 4): string {
 }
 
 export function WaterfallChart({ waterfall, startLabel, endLabel, selected, onSelect }: Props) {
+  const [ref, W] = useWidth();
   const [hover, setHover] = useState<number | null>(null);
   const [showTable, setShowTable] = useState(false);
 
@@ -94,15 +112,18 @@ export function WaterfallChart({ waterfall, startLabel, endLabel, selected, onSe
   const iw = W - M.left - M.right;
   const y = (v: number) => M.top + ((yMax - v) / (yMax - yMin)) * ih;
   const band = iw / bars.length;
-  const bw = Math.min(44, band * 0.62);
+  const bw = Math.min(48, band * 0.62);
   const ticks: number[] = [];
   for (let t = yMin; t <= yMax + 1e-9; t += step) ticks.push(t);
+
+  const wide = W >= MIN_COLUMNS;
+  const at = (v: number) => ((v - minV) / (maxV - minV)) * 100;
 
   const hb = hover !== null ? bars[hover] : null;
 
   return (
-    <div className="viz-root waterfall">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Profit per order bridge from ${inr(waterfall.start)} to ${inr(waterfall.end)}`}>
+    <div className="viz-root waterfall" ref={ref}>
+      {wide ? <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Profit per order bridge from ${inr(waterfall.start)} to ${inr(waterfall.end)}`}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} className={t === 0 ? "axis-base" : "grid"} />
@@ -152,10 +173,33 @@ export function WaterfallChart({ waterfall, startLabel, endLabel, selected, onSe
             </g>
           );
         })}
-      </svg>
+      </svg> : (
+        <ul className="bars">
+          {bars.map((b) => {
+            const row = (
+              <>
+                <span className="bar-label">{b.label}</span>
+                <span className="track" aria-hidden>
+                  <i style={{ left: `${at(Math.min(b.from, b.to))}%`, width: `${Math.abs(at(b.to) - at(b.from))}%` }} />
+                </span>
+                <span className="bar-value">{b.kind === "total" ? inr(b.value) : inrSigned(b.value)}</span>
+              </>
+            );
+            return (
+              <li key={b.key} className={`bar-${b.kind}`}>
+                {b.kind !== "total" && onSelect ? (
+                  <button onClick={() => onSelect(b.key)} aria-pressed={selected === b.key}>{row}</button>
+                ) : (
+                  <div>{row}</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
-      {hb && (
-        <div className="tooltip" style={{ left: `${((M.left + (hover! + 0.5) * band) / W) * 100}%` }}>
+      {wide && hb && (
+        <div className="tooltip" style={{ left: Math.min(Math.max(M.left + (hover! + 0.5) * band, 150), W - 150) }}>
           <strong>{hb.label}</strong>
           {hb.kind === "total" ? (
             <div>Profit per order: {inr(hb.value)}</div>
@@ -186,32 +230,18 @@ export function WaterfallChart({ waterfall, startLabel, endLabel, selected, onSe
       </div>
 
       {showTable && (
-        <table className="data">
-          <thead>
-            <tr>
-              <th>Component</th>
-              <th className="num">{startLabel} / order</th>
-              <th className="num">{endLabel} / order</th>
-              <th className="num">Effect on profit</th>
-            </tr>
-          </thead>
-          <tbody>
-            {waterfall.steps.map((s) => (
-              <tr key={s.key}>
-                <td>{s.label}</td>
-                <td className="num">{inr(s.baseValue)}</td>
-                <td className="num">{inr(s.currentValue)}</td>
-                <td className="num">{inrSigned(s.delta)}</td>
-              </tr>
-            ))}
-            <tr className="total-row">
-              <td>Profit per order</td>
-              <td className="num">{inr(waterfall.start)}</td>
-              <td className="num">{inr(waterfall.end)}</td>
-              <td className="num">{inrSigned(waterfall.totalDelta)}</td>
-            </tr>
-          </tbody>
-        </table>
+        <DataTable
+          label="Profit per order by component"
+          rows={waterfall.steps}
+          rowKey={(s) => s.key}
+          columns={[
+            { head: "Component", cell: (s) => s.label },
+            { head: `${startLabel} / order`, num: true, cell: (s) => inr(s.baseValue) },
+            { head: `${endLabel} / order`, num: true, cell: (s) => inr(s.currentValue) },
+            { head: "Effect on profit", num: true, cell: (s) => inrSigned(s.delta) },
+          ]}
+          total={["Profit per order", inr(waterfall.start), inr(waterfall.end), inrSigned(waterfall.totalDelta)]}
+        />
       )}
     </div>
   );

@@ -199,7 +199,7 @@ export function UploadPanel({ onDone, onCancel }: { onDone: (datasetId: string) 
   return (
     <section className="card upload" aria-labelledby="upload-title">
       <div className="upload-top">
-        <h2 id="upload-title" ref={heading} tabIndex={-1}>Use your own sheets</h2>
+        <h1 id="upload-title" ref={heading} tabIndex={-1}>Use your own sheets</h1>
         <button onClick={onCancel}>Cancel</button>
       </div>
       <p className="muted">
@@ -253,7 +253,7 @@ export function UploadPanel({ onDone, onCancel }: { onDone: (datasetId: string) 
 
       {first && suggestion && mapping && options && (
         <>
-          <h3>Check the columns</h3>
+          <h2>Check the columns</h2>
           {suggestion.notice && <p className="badge warn">{suggestion.notice}</p>}
           <p className="muted small">
             {suggestion.by.kind === "gemini" ? `Suggested by Gemini (${suggestion.by.model}).` : "Matched by column name, without AI."} Change anything that looks wrong.
@@ -304,7 +304,7 @@ export function UploadPanel({ onDone, onCancel }: { onDone: (datasetId: string) 
             </label>
           )}
 
-          {VALUE_FIELDS.some((f) => mapping[f] && inspection.values[f].length > 0) && <h3>Check what the words mean</h3>}
+          {VALUE_FIELDS.some((f) => mapping[f] && inspection.values[f].length > 0) && <h2>Check what the words mean</h2>}
           <div className="values">
             {VALUE_FIELDS.filter((f) => mapping[f] && inspection.values[f].length > 0).map((f) => (
               <fieldset key={f}>
@@ -327,7 +327,7 @@ export function UploadPanel({ onDone, onCancel }: { onDone: (datasetId: string) 
             ))}
           </div>
 
-          <h3>Tell us what the sheet doesn't say</h3>
+          <h2>Tell us what the sheet doesn't say</h2>
           <div className="asks">
             <label className="ask">
               <b>Your cost for one unit (₹)</b>

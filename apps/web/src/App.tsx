@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, currentDataset } from "./api";
 import { AnalyzeSection } from "./components/AnalyzeSection";
 import { ForecastSection } from "./components/ForecastSection";
+import { useSignOut } from "./components/SignInGate";
 import { TicketSection } from "./components/TicketSection";
+import { Brand, StepIcon, type StepId } from "./components/ui";
 import { UploadPanel } from "./components/UploadPanel";
 import { VerifySection } from "./components/VerifySection";
+import { inr } from "./format";
 import type { BoxForecast, DatasetInfo, Health, MarginAnalysis, Ticket } from "./types";
 
 interface Loaded {
@@ -14,12 +17,35 @@ interface Loaded {
   forecast: BoxForecast;
 }
 
+const STEP_IDS: StepId[] = ["analyze", "forecast", "ticket", "verify"];
+const LABELS: Record<StepId, string> = { analyze: "Analyze", forecast: "Forecast", ticket: "Ticket", verify: "Verify" };
+const NEXT: Record<StepId, string> = { analyze: "", forecast: "See what a smaller box saves", ticket: "Draft the trial ticket", verify: "Check if the trial helped" };
+
+const VERIFY_NOTE: Record<Ticket["status"], string> = {
+  open: "Ready to check",
+  trial_met: "Target met",
+  trial_not_met: "Target not met",
+  awaiting_settlements: "Waiting for payouts",
+};
+
+/** The step in the address, so the back button and links work. */
+function useStep(steps: StepId[]): StepId {
+  const [hash, setHash] = useState(() => location.hash.slice(1));
+  useEffect(() => {
+    const onChange = () => setHash(location.hash.slice(1));
+    window.addEventListener("hashchange", onChange);
+    return () => window.removeEventListener("hashchange", onChange);
+  }, []);
+  return steps.find((s) => s === hash) ?? "analyze";
+}
+
 export function App() {
   const [data, setData] = useState<Loaded | null>(null);
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const signOut = useSignOut();
 
   const load = useCallback(async () => {
     setData(null);
@@ -50,57 +76,117 @@ export function App() {
     currentDataset.set(datasetId);
     setNotice(null);
     setUploading(false);
+    location.hash = "analyze";
     window.scrollTo(0, 0);
     void load();
   };
 
   const isUpload = data?.info.kind === "upload";
+  const steps = isUpload ? STEP_IDS.filter((s) => s !== "verify") : STEP_IDS;
+  const step = useStep(steps);
+
+  // A new step starts at its top, with focus on its title.
+  const shown = useRef(step);
+  useEffect(() => {
+    if (shown.current === step) return;
+    shown.current = step;
+    window.scrollTo(0, 0);
+    document.querySelector<HTMLElement>(`#step-${step} h1`)?.focus({ preventScroll: true });
+  }, [step]);
+
   const seller = data?.analysis.seller;
+  const change = data?.analysis.waterfall.totalDelta ?? 0;
+  const notes: Record<StepId, string> = {
+    analyze: data ? `${inr(Math.abs(change))} ${change < 0 ? "less" : "more"} per order` : "",
+    forecast: data ? `${inr(data.forecast.savingsPerOrder.total)} saving per order` : "",
+    ticket: ticket ? ticket.ticketId : "No ticket yet",
+    verify: ticket ? VERIFY_NOTE[ticket.status] : "After approval",
+  };
+  const done = (s: StepId) => (s === "ticket" && !!ticket) || (s === "verify" && ticket?.status === "trial_met");
+  const next = steps[steps.indexOf(step) + 1];
+  const back = steps[steps.indexOf(step) - 1];
 
   return (
-    <div className="page">
-      <header className="top">
-        <div className="brand">
-          <span className="logo" aria-hidden>◔</span> MarginLoop
-        </div>
-        {!uploading && (
-          <nav>
-            <a href="#analyze">1 Analyze</a>
-            <a href="#forecast">2 Forecast</a>
-            <a href="#ticket">3 Ticket</a>
-            {!isUpload && <a href="#verify">4 Verify</a>}
+    <div className={`shell${uploading ? " is-uploading" : ""}${isUpload ? " is-upload" : ""}`}>
+      <header className="rail">
+        <Brand />
+        {data && !uploading && (
+          <nav className="steps" aria-label="Steps">
+            {steps.map((s) => (
+              <a key={s} href={`#${s}`} aria-current={s === step ? "step" : undefined}>
+                <StepIcon id={s} />
+                <span>
+                  {LABELS[s]}
+                  {done(s) && <i className="done" role="img" aria-label="done">✓</i>}
+                  <small>{notes[s]}</small>
+                </span>
+              </a>
+            ))}
           </nav>
         )}
-        {seller && !uploading && (
+        {seller && (
           <div className="seller">
-            <span>
-              {[seller.name, seller.city].filter(Boolean).join(" · ")} <span className="pill">{seller.synthetic ? "synthetic data" : "not saved"}</span>
-            </span>
-            {isUpload && <button onClick={() => show(null)}>Back to demo</button>}
-            <button onClick={() => setUploading(true)}>{isUpload ? "Upload again" : "Use your own sheets"}</button>
+            <div>
+              <b>{seller.name}</b>
+              <small>{[seller.city, seller.synthetic ? "Sample data" : "Not saved"].filter(Boolean).join(" · ")}</small>
+            </div>
+            {!uploading && (
+              <div className="seller-actions">
+                {isUpload && <button onClick={() => show(null)}>Back to demo</button>}
+                <button
+                  onClick={() => {
+                    setUploading(true);
+                    window.scrollTo(0, 0);
+                  }}
+                >
+                  {isUpload ? "Upload again" : "Use your own sheets"}
+                </button>
+              </div>
+            )}
           </div>
         )}
+        {signOut && <button className="link sign-out" onClick={signOut}>Sign out</button>}
       </header>
 
-      {notice && <p className="badge warn" role="status">{notice}</p>}
-      {error && <p className="badge bad" role="alert">Couldn't load data: {error}</p>}
-      {!data && !error && <p className="muted">Loading…</p>}
+      <main className="main">
+        {notice && <p className="badge warn" role="status">{notice}</p>}
+        {error && (
+          <div className="badge bad" role="alert">
+            Couldn't load data: {error} <button className="link" onClick={() => void load()}>Try again</button>
+          </div>
+        )}
+        {!data && !error && <p className="muted" role="status">Loading your numbers…</p>}
 
-      {uploading && <UploadPanel onDone={show} onCancel={() => setUploading(false)} />}
+        {uploading && <UploadPanel onDone={show} onCancel={() => setUploading(false)} />}
 
-      {data && !uploading && (
-        <>
-          {isUpload && <ToldCard info={data.info} />}
-          <AnalyzeSection analysis={data.analysis} />
-          <ForecastSection forecast={data.forecast} isUpload={isUpload} />
-          <TicketSection health={data.health} ticket={ticket} onTicket={setTicket} defaultApprover={isUpload ? "" : "Kavita (owner)"} />
-          {!isUpload && <VerifySection ticket={ticket} onTicket={setTicket} />}
-          <footer className="muted small">
-            {data.analysis.seller.note} {!isUpload && <>Store: {data.health.store}. </>}
-            Calculations run in application code. Gemini only drafts ticket text and suggests columns.
-          </footer>
-        </>
-      )}
+        {/* Every step stays mounted, so a draft or a waiting Gemini answer survives switching screens. */}
+        {data && (
+          <div hidden={uploading}>
+            <div id="step-analyze" hidden={step !== "analyze"}>
+              <AnalyzeSection analysis={data.analysis}>{isUpload && <ToldCard info={data.info} />}</AnalyzeSection>
+            </div>
+            <div id="step-forecast" hidden={step !== "forecast"}>
+              <ForecastSection forecast={data.forecast} isUpload={isUpload} />
+            </div>
+            <div id="step-ticket" hidden={step !== "ticket"}>
+              <TicketSection health={data.health} ticket={ticket} onTicket={setTicket} defaultApprover={isUpload ? "" : "Kavita (owner)"} />
+            </div>
+            {!isUpload && (
+              <div id="step-verify" hidden={step !== "verify"}>
+                <VerifySection ticket={ticket} onTicket={setTicket} />
+              </div>
+            )}
+
+            <div className="pager">
+              {back && <a className="button" href={`#${back}`}>Back to {LABELS[back].toLowerCase()}</a>}
+              {next && (next !== "verify" || ticket) && <a className="button primary next" href={`#${next}`}>{NEXT[next]}</a>}
+            </div>
+            <footer className="muted small">
+              {data.analysis.seller.note} Calculations run in application code. Gemini only drafts ticket text and suggests columns.
+            </footer>
+          </div>
+        )}
+      </main>
     </div>
   );
 }
@@ -110,7 +196,7 @@ function ToldCard({ info }: { info: DatasetInfo }) {
   return (
     <section className="card told">
       <div>
-        <h3>What you told us</h3>
+        <h2>What you told us</h2>
         <dl>
           {info.told.map((t) => (
             <div key={t.label}>
@@ -121,7 +207,7 @@ function ToldCard({ info }: { info: DatasetInfo }) {
         </dl>
       </div>
       <div>
-        <h3>How your sheets were read</h3>
+        <h2>How your sheets were read</h2>
         <ul>
           <li>From {info.files.join(" and ")}.</li>
           {info.notes.map((n) => <li key={n}>{n}</li>)}

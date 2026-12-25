@@ -49,6 +49,8 @@ With no `GEMINI_API_KEY`, ticket drafting uses the **offline template**, the sam
 
 ## Demo script (about 4 minutes)
 
+Each step has its own screen: a side menu on a laptop, a row of steps on a tablet, tabs at the bottom on a phone.
+
 The seller is **Kalaa Ghar Studio, Jaipur** (synthetic). It sells one SKU, `KGS-MUG-350`, a hand-painted ceramic mug.
 
 **1 · Analyze.** October's festive sale lifted settled orders from **120 → 190** (+58%), but profit per order fell from **₹125.04 → ₹64.25**. The waterfall breaks the −₹60.80 into discounts −₹33.00, returns −₹24.43, forward shipping −₹9.60 and commission +₹6.23 (lower prices mean lower commission). The footer confirms the bars reconcile to the change. Click **Shipping**: split by zone, it's all *mix*. National orders went from 25% → 50% while each zone's rate stayed the same, because the oversized box is billed at the 1 kg slab. Click **Returns**, split by outcome: damaged returns drive it. Every split links to its source orders.
@@ -232,7 +234,7 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 ```
 packages/core/        Pure TypeScript calculations (no I/O): profit, contribution, forecast, verify, CSV validation
 apps/server/          Fastify API, MCP server, Gemini drafter, guardrails, workflow, memory/file/Firestore stores
-apps/web/             React + Vite UI (WaterfallChart.tsx, four step sections)
+apps/web/             React + Vite UI. One screen per step, with layouts for phone, tablet and laptop (App.tsx, ui.tsx, styles.css)
 fixtures/             Synthetic orders, settlements, boxes, rate table, manifest.json
 scripts/              Fixture generator, Gemini model lister
 prompts/              Ticket system instruction (AI Studio-editable)
