@@ -26,5 +26,12 @@ function makeDrafter(cfg: Config): Drafter {
 
 const cfg = loadConfig();
 const engine = new Engine(cfg.fixturesDir);
-const app = await buildApp({ engine, store: await makeStore(cfg), drafter: makeDrafter(cfg), webDist: cfg.webDist, logger: true });
+const app = await buildApp({
+  engine,
+  store: await makeStore(cfg),
+  drafter: makeDrafter(cfg),
+  webDist: cfg.webDist,
+  mcpAllowedHosts: cfg.mcpAllowedHosts,
+  logger: true,
+});
 await app.listen({ port: cfg.port, host: cfg.host });

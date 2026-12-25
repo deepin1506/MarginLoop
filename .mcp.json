@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "marginloop": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "--import",
+        "tsx",
+        "apps/server/src/mcp/stdio.ts"
+      ]
+    }
+  }
+}

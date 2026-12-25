@@ -6,11 +6,10 @@ MarginLoop is a prototype for small Indian marketplace sellers. It breaks a drop
 
 Built for Gemini 4 Sprints · Open Innovation / AI for India. **All data is synthetic.**
 
-> **Source repos were not reachable.** The spec asked to reuse code from `deepin1506/Drilldown`
-> (`contribution.ts`, `WaterfallChart.tsx`, Gemini client) and `deepin1506/TriageAgent`
-> (`nodes.py`, `guardrails.py`, `service.py`, `RunDetail.tsx`). Both URLs return 404, and neither
-> repo exists under the GitHub account available here. Everything below was written from scratch
-> to the spec. Files sit at the spec's paths and names, so the originals can be swapped in.
+> **Relation to Drilldown and TriageAgent.** The spec asked to reuse code from these two repos. They
+> are private and weren't accessible when this was built, so MarginLoop was written from scratch at
+> the spec's file paths. The plan now is to connect the three as separate agents. The MCP server
+> below is the first step.
 
 ## Run it locally
 
@@ -36,10 +35,11 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 37 automated checks (core math + API workflow, Gemini test double) |
+| `npm test` | 47 automated checks (core math, API workflow, MCP tools, Gemini test double) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run demo:reset` | Delete local tickets/proposals (`.data/store.json`) for a fresh demo |
+| `npm run mcp` | Start the MCP server on stdio. AI apps normally start it themselves |
 | `npm run gemini:models` | List models your `GEMINI_API_KEY` can call |
 
 With no `GEMINI_API_KEY`, ticket drafting uses the **offline template**, the same deterministic test double the automated checks use. The UI labels which drafter wrote each draft. To use Gemini, run `GEMINI_API_KEY=… npm start`. See [Gemini](#gemini) below.
@@ -88,6 +88,51 @@ Out of scope: GST on fees, TCS/TDS, payment-gateway and storage fees.
 | Approval binds to preview | `workflow.ts` | The approve call must echo the `draftHash` the seller saw, else `409` |
 | Idempotent ticket | `workflow.ts`, [`store/`](apps/server/src/store) | Ticket ID = hash of the trial key (seller, SKU, box change, start date), created with atomic create-if-absent. Retries, double clicks, concurrent requests and a second proposal for the same trial all return the same ticket |
 
+## MCP server: MarginLoop as tools for other agents
+
+Any AI app that speaks [MCP](https://modelcontextprotocol.io) can use MarginLoop's calculations. All four tools are **read-only**. Drafting and approving a ticket stay on the seller's screen, so an agent can't approve one through MCP.
+
+| Tool | Input | Returns |
+|---|---|---|
+| `analyze` | Optional `component`, `splitBy`, `orderLimit` | Why profit per order changed, and the orders behind one cost part |
+| `forecast` | None | What the smaller box should save, the target, every assumption |
+| `verify` | None | Verdict on the trial, pending orders, cautions, charges worth disputing |
+| `check_claim` | 1–50 claims | Whether each figure is real, and if not, why |
+
+**Claude Code:** [`.mcp.json`](.mcp.json) registers the server for this folder. Run `npm install`, open a new session here and approve `marginloop` when asked. Then try: *"Use marginloop to explain why profit per order fell."*
+
+**Over HTTP:** `npm start` also serves the tools at `http://localhost:8080/mcp`. Only localhost is accepted until you list other hostnames in `MCP_ALLOWED_HOSTS`. That check is not a login.
+
+### Numbers with receipts
+
+When agents pass numbers along, one agent's invented figure can become the next agent's fact. So every MarginLoop figure travels as a **claim**:
+
+```json
+{
+  "figure": "projected_savings_per_order",
+  "label": "Projected savings per eligible order",
+  "value": 38.3,
+  "unit": "inr",
+  "basis": "Each eligible order re-priced in the new box with the sample rate table, then averaged over eligible orders",
+  "sourceOrderCount": 171,
+  "sampleOrderIds": ["…"],
+  "receipt": "mlr1-…"
+}
+```
+
+The receiving agent sends it to `check_claim`, which looks the figure up in MarginLoop's own results:
+
+| Status | Meaning |
+|---|---|
+| `verified` | Matches the computed value, and the receipt and cited orders if given |
+| `unknown_figure` | MarginLoop computes no such figure |
+| `value_mismatch` | Wrong number. The right one is returned |
+| `unit_mismatch` | For example, a percentage given as rupees |
+| `unsupported_orders` | A cited order isn't behind this figure. Pending orders fail here for observed savings |
+| `receipt_mismatch` | The receipt was altered or issued from different data |
+
+The receipt is a fingerprint, **not a signature**. The proof is that MarginLoop looks the number up again. The receipt only shows that both sides mean the same data. The code is in [`claims.ts`](apps/server/src/claims.ts) and [`mcp/`](apps/server/src/mcp). The Gemini draft's evidence uses the same figure list.
+
 ## Gemini
 
 1. Get a key in Google AI Studio and run `GEMINI_API_KEY=… npm run gemini:models` to see which models your key can call.
@@ -109,12 +154,13 @@ The automated checks never call Gemini. They use `FakeDrafter` and a stubbed SDK
 | POST | `/api/proposals/:id/reject` | |
 | GET | `/api/tickets`, `/api/tickets/:id` | |
 | POST | `/api/tickets/:id/verify` | Loads the later settlement, stores the verdict on the ticket |
+| POST | `/mcp` | The MCP tools above, for other agents |
 
 ## Layout
 
 ```
 packages/core/        Pure TypeScript calculations (no I/O): profit, contribution, forecast, verify, CSV validation
-apps/server/          Fastify API, Gemini drafter, guardrails, workflow, memory/file/Firestore stores
+apps/server/          Fastify API, MCP server, Gemini drafter, guardrails, workflow, memory/file/Firestore stores
 apps/web/             React + Vite UI (WaterfallChart.tsx, four step sections)
 fixtures/             Synthetic orders, settlements, boxes, rate table, manifest.json
 scripts/              Fixture generator, Gemini model lister
@@ -144,6 +190,7 @@ Before that's done:
 - [ ] Grant the Cloud Run service account `roles/datastore.user` and `roles/secretmanager.secretAccessor`.
 - [ ] Test `FirestoreStore` against the Firestore emulator or a real database. Idempotency there relies on `DocumentReference.create()` failing with `ALREADY_EXISTS`. It's written but only the in-memory store has been exercised.
 - [ ] Make one live Gemini call with a real key and confirm the model ID. Then refine the prompt in AI Studio.
-- [ ] **Add authentication.** Approve, reject and verify are open endpoints. Put the service behind IAP or add seller sign-in before sharing a public URL.
+- [ ] **Add authentication.** Approve, reject, verify and `/mcp` are open endpoints. Put the service behind IAP or add seller sign-in before sharing a public URL.
+- [ ] To let other agents call `/mcp` there, set `MCP_ALLOWED_HOSTS` to the service's hostname. Until then it answers `403`.
 - [ ] The fixtures are baked into the image and the verify step reads them from disk. Real use needs CSV upload and a settlement-import flow.
 - [ ] The "internal ticket" is a Firestore document. Connect it to a real tracker if one is needed.

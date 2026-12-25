@@ -19,6 +19,7 @@ export class Engine {
   readonly base: PeriodSummary;
   readonly cur: PeriodSummary;
   readonly forecast: BoxForecast;
+  private trialDs?: Dataset;
   private verification?: TrialVerification;
 
   constructor(private fixturesDir: string) {
@@ -37,12 +38,13 @@ export class Engine {
     return `${seller.sellerId}:${sku.sku}:${t.fromBox}->${t.toBox}:${t.startDate}`;
   }
 
-  /** "Load a later synthetic settlement": reads the trial files only when verification is requested. */
+  /** "Load a later synthetic settlement": reads the trial files only when they are first needed. */
+  trialData(): Dataset {
+    return (this.trialDs ??= loadDataset(this.read, { includeTrial: true }));
+  }
+
   verify(): TrialVerification {
-    if (!this.verification) {
-      const withTrial = loadDataset(this.read, { includeTrial: true });
-      this.verification = verifyTrial(withTrial, withTrial.trial!, this.forecast);
-    }
-    return this.verification;
+    const ds = this.trialData();
+    return (this.verification ??= verifyTrial(ds, ds.trial!, this.forecast));
   }
 }

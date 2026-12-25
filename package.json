@@ -19,6 +19,7 @@
     "dev:web": "npm run dev -w @marginloop/web",
     "build": "npm run build -w @marginloop/web && npm run build -w @marginloop/server",
     "start": "node apps/server/dist/server.mjs",
+    "mcp": "tsx apps/server/src/mcp/stdio.ts",
     "demo:reset": "node -e \"require('fs').rmSync('.data',{recursive:true,force:true});console.log('Cleared .data (tickets and proposals)')\"",
     "test": "vitest run",
     "bench": "tsx scripts/bench.ts",
