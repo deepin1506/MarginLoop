@@ -1,6 +1,6 @@
 import type { Proposal, Store, Ticket } from "./types";
 
-// Firestore-backed store for Cloud Run. Not exercised by the local demo or the automated checks.
+// Firestore-backed store for Cloud Run. Checked by hand against a real database, not by the automated tests.
 // Idempotency comes from DocumentReference.create(), which fails with ALREADY_EXISTS (gRPC 6)
 // if the ticket document exists, across instances and concurrent requests.
 

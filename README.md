@@ -243,26 +243,44 @@ Dockerfile            Single Cloud Run image
 
 ## Deploying to Cloud Run: what remains
 
-The image and config are written, but **not built as an image or deployed**. The Dockerfile's steps were run by hand in a clean folder on 25 December 2026 (Node 26, in-memory store), and the result served the app and refused to start without a passcode. Intended steps:
+The database and the app's identity exist, and the ticket code has been tested against that database. The image is **not built or deployed yet**. The Dockerfile's steps were run by hand in a clean folder on 25 December 2026 (Node 26, in-memory store), and the result served the app and refused to start without a passcode.
+
+Done once per project (replace `PROJECT_ID`):
 
 ```bash
-gcloud firestore databases create --location=asia-south1
+gcloud services enable run.googleapis.com firestore.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com billingbudgets.googleapis.com --project=PROJECT_ID
 ```
 
 ```bash
-printf '%s' "$GEMINI_API_KEY" | gcloud secrets create gemini-api-key --data-file=-
+gcloud firestore databases create --location=asia-south1 --type=firestore-native --project=PROJECT_ID
 ```
 
 ```bash
-openssl rand -base64 18 | tr -d '\n' | gcloud secrets create app-passcode --data-file=-
+gcloud iam service-accounts create marginloop-app --display-name="MarginLoop app" --project=PROJECT_ID
 ```
 
 ```bash
-gcloud run deploy marginloop --source . --region asia-south1 --min-instances 0 --max-instances 1 --cpu 1 --memory 1Gi --cpu-throttling --allow-unauthenticated --set-env-vars STORE=firestore --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest
+gcloud projects add-iam-policy-binding PROJECT_ID --member=serviceAccount:marginloop-app@PROJECT_ID.iam.gserviceaccount.com --role=roles/datastore.user --condition=None
+```
+
+The two secrets. The script hides what you type and lets only the app read it:
+
+```bash
+bash deploy/save-secret.sh passcode PROJECT_ID
 ```
 
 ```bash
-gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location=asia-south1 --policy=deploy/image-cleanup.json --no-dry-run
+bash deploy/save-secret.sh gemini-key PROJECT_ID
+```
+
+Then deploy, and keep only the latest images:
+
+```bash
+gcloud run deploy marginloop --project=PROJECT_ID --source . --region asia-south1 --service-account marginloop-app@PROJECT_ID.iam.gserviceaccount.com --min-instances 0 --max-instances 1 --cpu 1 --memory 1Gi --cpu-throttling --allow-unauthenticated --set-env-vars STORE=firestore,GOOGLE_CLOUD_PROJECT=PROJECT_ID --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest
+```
+
+```bash
+gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --project=PROJECT_ID --location=asia-south1 --policy=deploy/image-cleanup.json --no-dry-run
 ```
 
 ### Keeping the cost near zero
@@ -286,8 +304,8 @@ Keep the Gemini key in a **separate project with no billing**. A key in a projec
 Before that's done:
 
 - [ ] Build the real image. `gcloud run deploy --source` does this in Google Cloud, so Docker isn't needed here.
-- [ ] Grant the Cloud Run service account `roles/datastore.user` and `roles/secretmanager.secretAccessor`.
-- [ ] Test `FirestoreStore` against the Firestore emulator or a real database. Idempotency there relies on `DocumentReference.create()` failing with `ALREADY_EXISTS`. It's written but only the in-memory store has been exercised.
+- [x] Give the app its own identity, which can use only the database and the two secrets (`deploy/save-secret.sh` grants those).
+- [x] Test the Firestore store against the real database. On 25 December 2026, 12 approvals of one draft at the same moment created one ticket, a restarted app returned that same ticket, and Verify saved its result. The test data was removed.
 - [x] Make one live Gemini call with a real key. `gemini-helium` wrote a ticket that passed the checks on its first try, in 63 seconds.
 - [x] Add sign-in for the web app (`APP_PASSCODE`). `--allow-unauthenticated` only means that anyone can reach the sign-in screen. Real sellers would need their own accounts.
 - [ ] To let other agents call `/mcp` there, store a key as the `mcp-api-key` secret, then add `MCP_API_KEY=mcp-api-key:latest` to `--set-secrets` and the service's hostname as `MCP_ALLOWED_HOSTS`. Until then it answers `403`.
