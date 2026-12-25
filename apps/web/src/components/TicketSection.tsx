@@ -58,7 +58,7 @@ export function TicketSection({ health, ticket, onTicket }: Props) {
   const reject = () =>
     run("reject", async () => setProposal(await api.post<Proposal>(`/api/proposals/${proposal!.proposalId}/reject`, { reason: "Seller declined" })));
 
-  const drafterLabel = (d: { kind: string; model: string }) => (d.kind === "gemini" ? `Gemini · ${d.model}` : "Offline template (Gemini test double)");
+  const drafterLabel = (d: { kind: string; model: string }) => (d.kind === "gemini" ? `Gemini · ${d.model}` : "Offline template");
   const figures = new Map(proposal?.evidence.allowedFigures.map((f) => [f.key, f]));
   const why = new Map(proposal?.evidence.sourceOrders.map((o) => [o.orderId, o.why]));
 
@@ -80,7 +80,10 @@ export function TicketSection({ health, ticket, onTicket }: Props) {
           {busy === "draft" ? "Drafting…" : "Draft trial proposal"}
         </button>
       )}
-      {error && <p className="badge bad">{error}</p>}
+      {busy === "draft" && health?.drafter.kind === "gemini" && (
+        <p className="muted" role="status">Gemini is writing your proposal. This can take up to a minute.</p>
+      )}
+      {error && <p className="badge bad" role="alert">{error}</p>}
 
       {proposal && (
         <div className="review">
@@ -91,6 +94,8 @@ export function TicketSection({ health, ticket, onTicket }: Props) {
               <span className="mono">{proposal.draftHash ?? "–"}</span>
             </span>
           </div>
+
+          {proposal.notice && <p className="badge warn">{proposal.notice}</p>}
 
           {proposal.status === "needs_revision" && (
             <div className="badge bad">

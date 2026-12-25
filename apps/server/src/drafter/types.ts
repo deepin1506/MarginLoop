@@ -80,10 +80,17 @@ export const TICKET_DRAFT_JSON_SCHEMA = {
 export interface DraftResult {
   raw: unknown; // what the drafter returned, before validation
   drafter: { kind: "gemini" | "fake"; model: string };
+  /** Why someone other than the configured drafter answered. Shown to the seller. */
+  notice?: string;
+}
+
+export interface DraftOptions {
+  /** When the answer is needed, as a Date.now() value. */
+  deadline?: number;
 }
 
 export interface Drafter {
   readonly kind: "gemini" | "fake";
   readonly model: string;
-  draft(evidence: EvidencePack, feedback?: string[]): Promise<DraftResult>;
+  draft(evidence: EvidencePack, feedback?: string[], opts?: DraftOptions): Promise<DraftResult>;
 }

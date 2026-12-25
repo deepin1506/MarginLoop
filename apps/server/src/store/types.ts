@@ -13,6 +13,7 @@ export interface Proposal {
   issues: string[]; // guardrail issues when needs_revision
   attempts: number;
   drafter: { kind: "gemini" | "fake"; model: string };
+  notice?: string; // why the offline template answered instead of Gemini
   evidence: EvidencePack;
   forecastSummary: ForecastSummary;
   target: BoxForecast["target"];

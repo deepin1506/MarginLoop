@@ -36,6 +36,7 @@ export interface Proposal {
   issues: string[];
   attempts: number;
   drafter: { kind: "gemini" | "fake"; model: string };
+  notice?: string;
   evidence: {
     sourceOrders: { orderId: string; why: string }[];
     allowedFigures: AllowedFigure[];

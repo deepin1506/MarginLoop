@@ -6,6 +6,8 @@ import type { Drafter } from "./drafter/types";
 import type { Engine } from "./engine";
 import { buildEvidence } from "./evidence";
 import { checkDraft } from "./guardrails";
+import { LlmError } from "./llm/errors";
+import { TOTAL_MS } from "./llm/retry";
 import type { ForecastSummary, Proposal, Store, Ticket, TicketStatus } from "./store/types";
 
 export const MAX_DRAFT_ATTEMPTS = 2;
@@ -64,12 +66,15 @@ export class Workflow {
     let attempts = 0;
     let draft: Proposal["draft"] = null;
     let drafter = this.drafterInfo;
+    let notice: string | undefined;
+    const deadline = Date.now() + TOTAL_MS; // covers both drafts, so the seller never waits longer than this
 
     while (attempts < MAX_DRAFT_ATTEMPTS) {
       attempts++;
       try {
-        const res = await this.drafter.draft(evidence, feedback);
+        const res = await this.drafter.draft(evidence, feedback, { deadline });
         drafter = res.drafter;
+        notice = res.notice;
         const check = checkDraft(res.raw, evidence);
         if (check.ok) {
           draft = check.draft!;
@@ -79,6 +84,8 @@ export class Workflow {
         issues = check.issues;
         feedback = check.issues;
       } catch (err) {
+        // A wrong key, model or request needs a person to fix it. No draft, just what to do.
+        if (err instanceof LlmError) throw new HttpError(err.temporary ? 503 : 502, err.message, { kind: err.kind });
         issues = [`drafter error: ${(err as Error).message}`];
         break; // network/auth errors won't fix themselves on an immediate retry
       }
@@ -96,6 +103,7 @@ export class Workflow {
       issues,
       attempts,
       drafter,
+      notice,
       evidence,
       forecastSummary,
       target,

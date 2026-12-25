@@ -1,0 +1,132 @@
+import { join } from "node:path";
+import { ApiError } from "@google/genai";
+import { describe, expect, it } from "vitest";
+import { buildApp } from "../src/app";
+import { FakeDrafter } from "../src/drafter/fake";
+import { FallbackDrafter } from "../src/drafter/fallback";
+import { GeminiDrafter, type GenerateContentClient } from "../src/drafter/gemini";
+import { Engine } from "../src/engine";
+import { buildEvidence } from "../src/evidence";
+import { toLlmError } from "../src/llm/errors";
+import type { RetryClock, TryLog } from "../src/llm/retry";
+import { MemoryStore } from "../src/store/memory";
+
+const engine = new Engine(join(import.meta.dirname, "..", "..", "..", "fixtures"));
+const good = JSON.stringify((await new FakeDrafter().draft(buildEvidence(engine))).raw);
+
+const apiError = (status: number, message = "nope", details: unknown[] = []) =>
+  new ApiError({ status, message: JSON.stringify({ error: { code: status, message, details } }) });
+const quota = (retryDelay?: string) => apiError(429, "quota", retryDelay ? [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay }] : []);
+
+type Reply = string | Error;
+
+/** Gemini behind a stub that replays `replies` (the last one repeats), with a clock that never really waits. */
+async function setup(...replies: Reply[]) {
+  const waits: number[] = [];
+  const logs: TryLog[] = [];
+  let calls = 0;
+  let time = 0;
+  const clock: RetryClock = { now: () => time, random: () => 0.5, sleep: async (ms) => void (waits.push(ms), (time += ms)) };
+  const client = {
+    generateContent: async () => {
+      const r = replies[Math.min(calls++, replies.length - 1)]!;
+      if (r instanceof Error) throw r;
+      return { text: r, modelVersion: "gemini-test-001", usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 200 } };
+    },
+  } as unknown as GenerateContentClient;
+  const gemini = new GeminiDrafter("secret-key", "gemini-test", "sys", { client, clock, log: (l) => logs.push(l) });
+  const store = new MemoryStore();
+  const app = await buildApp({ engine, store, drafter: new FallbackDrafter(gemini, new FakeDrafter()) });
+  const propose = async () => {
+    const res = await app.inject({ method: "POST", url: "/api/proposals" });
+    return { status: res.statusCode, body: res.json() };
+  };
+  return { propose, waits, logs, calls: () => calls };
+}
+
+describe("Gemini retries and fallback", () => {
+  it("tries again after a 503 and keeps the Gemini draft", async () => {
+    const t = await setup(apiError(503), good);
+    const { body } = await t.propose();
+    expect(t.calls()).toBe(2);
+    expect(body.status).toBe("awaiting_approval");
+    expect(body.drafter).toEqual({ kind: "gemini", model: "gemini-test-001" });
+    expect(body.notice).toBeUndefined();
+    expect(t.waits).toEqual([1000]);
+  });
+
+  it("uses the offline draft, labelled offline, when Gemini stays over its limit", async () => {
+    const t = await setup(quota());
+    const { body } = await t.propose();
+    expect(t.calls()).toBe(3);
+    expect(t.waits).toEqual([1000, 2000]);
+    expect(body.status).toBe("awaiting_approval");
+    expect(body.drafter).toEqual({ kind: "fake", model: "offline-template" });
+    expect(body.notice).toMatch(/usage limit.*offline template/);
+  });
+
+  it("obeys a short server wait and doesn't sit through a long one", async () => {
+    const short = await setup(quota("7s"), good);
+    expect((await short.propose()).body.drafter.kind).toBe("gemini");
+    expect(short.waits).toEqual([7000]);
+
+    const long = await setup(quota("60s"));
+    expect((await long.propose()).body.drafter.kind).toBe("fake");
+    expect(long.calls()).toBe(1);
+    expect(long.waits).toEqual([]);
+  });
+
+  it("falls back when the network is down or Gemini never answers", async () => {
+    const down = await setup(new TypeError("fetch failed"));
+    expect((await down.propose()).body.notice).toMatch(/Gemini is busy/);
+    expect(down.calls()).toBe(3);
+
+    const hung = new GeminiDrafter("k", "m", "sys", {
+      timeoutMs: 5,
+      clock: { now: Date.now, random: () => 0, sleep: async () => {} },
+      client: { generateContent: () => new Promise(() => {}) } as unknown as GenerateContentClient,
+    });
+    const res = await new FallbackDrafter(hung, new FakeDrafter()).draft(buildEvidence(engine));
+    expect(res.drafter.kind).toBe("fake");
+    expect(res.notice).toMatch(/took too long/);
+  });
+
+  it.each([
+    [apiError(401), /GEMINI_API_KEY/],
+    [apiError(403), /GEMINI_API_KEY/],
+    [apiError(400, "API key not valid. Please pass a valid API key."), /GEMINI_API_KEY/],
+    [apiError(404), /"gemini-test".*GEMINI_MODEL/],
+    [apiError(400, "temperature is not supported"), /temperature is not supported/],
+  ])("stops at once and says what to fix: %s", async (err, message) => {
+    const t = await setup(err);
+    const { status, body } = await t.propose();
+    expect(t.calls()).toBe(1);
+    expect(status).toBe(502);
+    expect(body.error).toMatch(message);
+    expect(body.proposalId).toBeUndefined();
+  });
+
+  it("still sends an invented amount to needs_revision", async () => {
+    const bad = JSON.stringify({ ...JSON.parse(good), expected_impact: "The trial should save ₹999 on every order." });
+    const t = await setup(bad);
+    const { body } = await t.propose();
+    expect(t.calls()).toBe(2);
+    expect(body.status).toBe("needs_revision");
+    expect(body.issues.join()).toMatch(/999/);
+  });
+
+  it("logs each try without the key or the prompt", async () => {
+    const t = await setup(apiError(503), good);
+    await t.propose();
+    expect(t.logs).toMatchObject([
+      { attempt: 1, outcome: "busy", status: 503, waitMs: 1000, model: "gemini-test" },
+      { attempt: 2, outcome: "ok", inputTokens: 900, outputTokens: 200 },
+    ]);
+    expect(JSON.stringify(t.logs)).not.toMatch(/secret-key|Evidence/);
+  });
+
+  it("reads a retry delay from an escaped error body", () => {
+    const nested = new ApiError({ status: 429, message: JSON.stringify({ error: { message: JSON.stringify({ retryDelay: "3.5s" }) } }) });
+    expect(toLlmError(nested, "m").retryAfterMs).toBe(3500);
+  });
+});
