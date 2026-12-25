@@ -117,17 +117,15 @@ Code can prove that every number in a draft is right. It can't tell that "this m
 - **It never replaces the number checks,** and it never sees a draft that failed them.
 - **A check that didn't run is never shown as a pass.** The draft still appears, and the screen says to read the wording closely.
 - **What it's sent:** the draft, the figures it may quote, the trial and its assumptions. Not the seller's name or the order IDs, unless the draft's own text mentions them.
-- **How good is it?** [`evals/critic-cases.ts`](evals/critic-cases.ts) has 21 synthetic drafts. On 25 December 2026, `npm run critic:check` ran the first 19 against the real model:
+- **How good is it?** [`evals/critic-cases.ts`](evals/critic-cases.ts) has 21 synthetic drafts. On 25 December 2026, `npm run critic:check` ran them against the real model:
 
   | | Result |
   |---|---|
-  | Drafts with a planted problem, sent back | 13 of 13, each for the planted reason |
-  | Good drafts, sent back | 0 of 6 |
-  | Median time | 364 ms |
+  | Drafts with a planted problem, sent back | 14 of 14, each for the planted reason |
+  | Good drafts, sent back | 0 of 7 |
+  | Median time | 365 ms |
 
-  Every cut-off from 0.4 to 0.9 gave the same split, so 0.7 stayed. This is a small test: the same author wrote the drafts and the questions, the planted problems are fairly plain, and none was written by Gemini. It shows the check works, not how often it will be wrong on real drafts.
-
-  **These results are from before the comparison group.** One question and the trial description have changed since, and 2 drafts were added, so the test needs another run.
+  Every cut-off from 0.3 to 0.9 gave the same split, so 0.7 stayed. This is a small test: the same author wrote the drafts and the questions, the planted problems are fairly plain, and none was written by Gemini. It shows the check works, not how often it will be wrong on real drafts.
 
 ## Use your own sheets
 
