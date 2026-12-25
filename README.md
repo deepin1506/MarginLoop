@@ -335,7 +335,7 @@ gcloud iam service-accounts create marginloop-app --display-name="MarginLoop app
 gcloud projects add-iam-policy-binding PROJECT_ID --member=serviceAccount:marginloop-app@PROJECT_ID.iam.gserviceaccount.com --role=roles/datastore.user --condition=None
 ```
 
-The two secrets. The script hides what you type and lets only the app read it:
+The three secrets. The script hides what you type and lets only the app read it. The last one is TriageAgent's `API_KEY`:
 
 ```bash
 bash deploy/save-secret.sh passcode PROJECT_ID
@@ -345,10 +345,14 @@ bash deploy/save-secret.sh passcode PROJECT_ID
 bash deploy/save-secret.sh gemini-key PROJECT_ID
 ```
 
-Then deploy, and keep only the latest images:
+```bash
+bash deploy/save-secret.sh triage-key PROJECT_ID
+```
+
+Then deploy, and keep only the latest images. To run without TriageAgent, leave out both `TRIAGE_AGENT` settings:
 
 ```bash
-gcloud run deploy marginloop --project=PROJECT_ID --source . --region asia-south1 --service-account marginloop-app@PROJECT_ID.iam.gserviceaccount.com --min-instances 0 --max-instances 1 --cpu 1 --memory 1Gi --cpu-throttling --allow-unauthenticated --set-env-vars STORE=firestore,GOOGLE_CLOUD_PROJECT=PROJECT_ID --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest
+gcloud run deploy marginloop --project=PROJECT_ID --source . --region asia-south1 --service-account marginloop-app@PROJECT_ID.iam.gserviceaccount.com --min-instances 0 --max-instances 1 --cpu 1 --memory 1Gi --cpu-throttling --allow-unauthenticated --set-env-vars STORE=firestore,GOOGLE_CLOUD_PROJECT=PROJECT_ID,TRIAGE_AGENT_URL=https://TRIAGE_AGENT_HOST --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest,TRIAGE_AGENT_KEY=triage-agent-key:latest
 ```
 
 ```bash
@@ -365,7 +369,7 @@ Free limits, read from Google's pricing pages on 25 December 2026. They can chan
 | Firestore | 1 GiB, plus 50,000 reads and 20,000 writes a day | One `(default)` database, with no backups |
 | Cloud Build | 2,500 minutes | Used only when deploying |
 | Artifact Registry | 0.5 GiB | Only the latest two images are kept |
-| Secret Manager | 6 secret versions, 10,000 reads | Two secrets |
+| Secret Manager | 6 secret versions, 10,000 reads | Three secrets |
 
 Data sent to visitors in India isn't in Cloud Run's free allowance, so expect a very small charge with real traffic.
 
@@ -376,12 +380,13 @@ Keep the Gemini key in a **separate project with no billing**. A key in a projec
 What's done and what remains:
 
 - [x] Build the real image. `gcloud run deploy --source` does this in Google Cloud, so Docker isn't needed here.
-- [x] Give the app its own identity, which can use only the database and the two secrets (`deploy/save-secret.sh` grants those).
+- [x] Give the app its own identity, which can use only the database and its own secrets (`deploy/save-secret.sh` grants those).
 - [x] Test the Firestore store against the real database. On 25 December 2026, 12 approvals of one draft at the same moment created one ticket, a restarted app returned that same ticket, and Verify saved its result. The test data was removed.
 - [x] Make one live Gemini call with a real key. `gemini-helium` wrote a ticket that passed the checks on its first try, in 63 seconds.
 - [x] Add sign-in for the web app (`APP_PASSCODE`). `--allow-unauthenticated` only means that anyone can reach the sign-in screen. Real sellers would need their own accounts.
 - [ ] To let other agents call `/mcp` there, store a key as the `mcp-api-key` secret, then add `MCP_API_KEY=mcp-api-key:latest` to `--set-secrets` and the service's hostname as `MCP_ALLOWED_HOSTS`. Until then it answers `403`.
-- [ ] Connect the deployed app to TriageAgent. Deploy TriageAgent with its A2A endpoint first, save its key with `bash deploy/save-secret.sh triage-key PROJECT_ID`, then add `TRIAGE_AGENT_URL` to `--set-env-vars` and `TRIAGE_AGENT_KEY=triage-agent-key:latest` to `--set-secrets`. So far the two have only run together on one computer, with a scripted model in TriageAgent.
+- [x] Connect the deployed app to TriageAgent. Both have been live with the connection since 26 December 2026.
+- [ ] Run one whole dispute between the live apps, with a real model writing the words. So far that has only run on one computer, with a scripted model in TriageAgent.
 - [ ] Uploads live in one server's memory, so they're forgotten when the app sleeps or restarts. Keep `--max-instances 1`, or they'll vanish between requests.
 - [ ] Verify an uploaded trial against a later sheet. Today only the demo seller has one.
 - [ ] The "internal ticket" is a Firestore document. Connect it to a real tracker if one is needed.
