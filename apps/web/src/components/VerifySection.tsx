@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, messageOf } from "../api";
 import { count, inr, inrSigned, pct } from "../format";
 import type { GroupComparison, Ticket, TrialVerification } from "../types";
@@ -44,6 +44,12 @@ export function VerifySection({ ticket, onTicket }: { ticket: Ticket | null; onT
       setBusy(false);
     }
   };
+
+  // Checked before a refresh: bring the whole result back without another click.
+  const again = checked ? ticket.ticketId : null;
+  useEffect(() => {
+    if (again && !v) void verify();
+  }, [again]);
 
   return (
     <>

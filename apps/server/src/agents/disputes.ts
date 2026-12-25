@@ -35,6 +35,18 @@ export interface Dispute {
   sent?: boolean;
   ticket?: FiledTicket;
   error?: string;
+  /** Where the seller can see this dispute in TriageAgent. */
+  link?: string;
+  /** Rejected here, but TriageAgent hasn't heard it yet. */
+  untold?: boolean;
+  /** What happened, oldest first. Earlier tries stay in it. */
+  history?: DisputeEvent[];
+}
+
+export interface DisputeEvent {
+  at: string;
+  state: DisputeState;
+  text: string;
 }
 
 export interface DisputeView {
@@ -43,6 +55,18 @@ export interface DisputeView {
   connected: boolean;
   dispute: Dispute | null;
 }
+
+const MAX_HISTORY = 30;
+const TELL_MS = 4_000;
+const EVENT: Record<DisputeState, (d: Dispute) => string> = {
+  asking: () => "You asked TriageAgent for a dispute.",
+  awaiting_approval: () => "TriageAgent wrote the ticket, and MarginLoop checked every amount in it.",
+  filing: (d) => `${d.approvedBy ?? "You"} approved it.`,
+  filed: (d) => `TriageAgent filed it as ${d.ticket?.number}.`,
+  rejected: () => "You rejected it. Nothing was filed.",
+  failed: (d) => d.error ?? "It didn't work. Nothing was filed.",
+  unconfirmed: (d) => d.error ?? "TriageAgent didn't confirm the ticket.",
+};
 
 const BUSY: DisputeState[] = ["asking", "filing"];
 const AGAIN: DisputeState[] = ["rejected", "failed"];
@@ -56,6 +80,7 @@ export interface DisputeOptions {
 
 export class Disputes {
   private job?: Promise<void>;
+  private telling = false;
   private readonly now: () => Date;
   private readonly pollMs: number;
   private readonly giveUpMs: number;
@@ -91,7 +116,7 @@ export class Disputes {
         stop.abort();
         d = await this.current();
       }
-    }
+    } else if (d?.state === "rejected" && d.untold) void this.tellNo(d);
     return { request: disputeRequest(this.engine.verify()), connected: this.agent !== undefined, dispute: d };
   }
 
@@ -103,7 +128,7 @@ export class Disputes {
     const before = await this.current();
     if (!this.job && (!before || AGAIN.includes(before.state))) {
       const at = this.now().toISOString();
-      await this.begin({ disputeId: this.id, createdAt: at, updatedAt: at, state: "asking", request }, (d) => this.prepare(d));
+      await this.begin({ disputeId: this.id, createdAt: at, updatedAt: at, state: "asking", request, history: before?.history }, (d) => this.prepare(d, before));
     } else if (!this.job && before?.state === "unconfirmed") {
       // Never a second dispute here: only another look at the one that may have been filed.
       await this.begin({ ...before, state: "filing", error: undefined }, (d) => this.pickUp(d));
@@ -121,7 +146,12 @@ export class Disputes {
     const name = typeof input.approvedBy === "string" ? input.approvedBy.trim().slice(0, 80) : "";
     if (input.approved && !name) throw new HttpError(400, "Say who is approving");
     if (input.approved) await this.begin({ ...d, state: "filing", approvedBy: name }, (x) => this.file(x));
-    else await this.begin({ ...d, state: "rejected" }, async (x) => void (await this.agent?.send(this.decision(x, false), x.task)));
+    else {
+      const no: Dispute = { ...d, state: "rejected", untold: true };
+      await this.begin(no, async () => {}); // the seller's no stands, whether or not TriageAgent hears it
+      // Awake, it hears this at once. Asleep, it hears it the next time the seller opens this screen.
+      await Promise.race([this.tellNo(no), sleep(TELL_MS, undefined, { ref: false })]);
+    }
     return this.view(MAX_WAIT_MS);
   }
 
@@ -141,12 +171,31 @@ export class Disputes {
     this.job = job;
   }
 
+  /** So TriageAgent doesn't show a dispute as waiting for a seller who already said no. */
+  private async tellNo(d: Dispute) {
+    if (this.telling || !this.agent) return;
+    this.telling = true;
+    try {
+      await this.agent.wake();
+      const waiting = await this.agent.task(d.task!.taskId).catch((err) => {
+        if (err instanceof AgentError && err.kind === "lost") return null; // it forgot the dispute, so there's nobody to tell
+        throw err;
+      });
+      if (waiting?.state === "input") await this.agent.send(this.decision(d, false), d.task);
+      const latest = await this.current();
+      if (latest?.state === "rejected" && latest.createdAt === d.createdAt) await this.store.putDispute({ ...latest, untold: undefined });
+    } catch (err) {
+      if (!(err instanceof AgentError)) this.onError(err);
+    } finally {
+      this.telling = false;
+    }
+  }
+
   private async attempt(d: Dispute, work: (d: Dispute) => Promise<void>) {
     try {
       await work(d);
     } catch (err) {
       if (!(err instanceof AgentError)) this.onError(err);
-      if (d.state === "rejected") return; // the seller's no stands, whether or not TriageAgent heard it
       const why = err instanceof AgentError ? err.message : "Something went wrong while talking to TriageAgent.";
       if (d.sent && err instanceof AgentError && err.kind === "lost") {
         d.state = "failed";
@@ -176,13 +225,26 @@ export class Disputes {
 
   private async pickUp(d: Dispute) {
     if (!this.agent) throw new AgentError("unreachable", "TriageAgent isn't connected to MarginLoop any more.");
-    if (!d.task) throw new AgentError("answer", "MarginLoop restarted while asking TriageAgent.");
     if (d.state === "filing" && !d.sent) return this.file(d);
-    const reply = await this.follow(await this.agent.task(d.task.taskId), d.state === "filing");
-    return d.state === "filing" ? this.finish(d, reply) : this.propose(d, reply);
+    if (!d.task) return this.prepare(d); // stopped before TriageAgent was asked
+    await this.agent.wake();
+    let reply: AgentReply;
+    try {
+      reply = await this.agent.task(d.task.taskId);
+    } catch (err) {
+      // Nothing can be filed before approval, so a proposal that got lost is simply asked for again.
+      if (d.state === "asking" && err instanceof AgentError && err.kind === "lost") return this.prepare(d);
+      throw err;
+    }
+    if (d.state === "asking") return this.propose(d, await this.follow(reply));
+    // Still waiting for an answer: ours may never have arrived. The same approval twice files one ticket.
+    if (reply.state === "input" && this.matches(d, reply)) return this.approve(d);
+    return this.finish(d, await this.follow(reply, true));
   }
 
-  private async prepare(d: Dispute) {
+  private async prepare(d: Dispute, before?: Dispute | null) {
+    await this.agent!.wake();
+    if (before?.untold) await this.agent!.send(this.decision(before, false), before.task).catch(() => {});
     const first = await this.agent!.send(d.request);
     d.task = { taskId: first.taskId, contextId: first.contextId };
     await this.save(d);
@@ -192,8 +254,14 @@ export class Disputes {
   private async propose(d: Dispute, reply: AgentReply) {
     if (reply.state !== "input") throw new AgentError("answer", "TriageAgent couldn't prepare the dispute.");
     const checked = checkProposal(reply.data, d.request);
-    if (!checked.ok) throw new AgentError("answer", `TriageAgent's proposal was stopped: ${checked.why}.`);
-    d.proposal = checked.value;
+    if (!checked.ok) {
+      const hash = reply.data.map((x) => (x as { proposal_hash?: unknown } | null)?.proposal_hash).find((h) => typeof h === "string");
+      if (hash) await this.agent!.send({ kind: "decision", approved: false, proposal_hash: hash, reviewer: "seller" }, d.task).catch(() => {});
+      throw new AgentError("answer", `TriageAgent's proposal was stopped: ${checked.why}.`);
+    }
+    const { view_url, ...proposal } = checked.value;
+    d.proposal = proposal;
+    d.link = this.agent!.ownLink(view_url);
     d.state = "awaiting_approval";
     await this.save(d);
   }
@@ -202,17 +270,27 @@ export class Disputes {
     return { kind: "decision", approved, proposal_hash: d.proposal!.proposal_hash, reviewer: "seller" }; // no name leaves MarginLoop
   }
 
+  private matches(d: Dispute, reply: AgentReply): boolean {
+    const shown = checkProposal(reply.data, d.request);
+    return shown.ok && shown.value.proposal_hash === d.proposal!.proposal_hash;
+  }
+
   private async file(d: Dispute) {
     if (!this.agent) throw new AgentError("unreachable", "TriageAgent isn't connected to MarginLoop any more.");
-    // First make sure it still has this exact proposal: if it restarted, nothing was filed and we can say so.
+    // The seller may have taken an hour to decide, so TriageAgent can be asleep again.
+    await this.agent.wake();
+    // Make sure it still has this exact proposal: if it doesn't, nothing was filed and we can say so.
     const waiting = await this.agent.task(d.task!.taskId);
-    const still = checkProposal(waiting.data, d.request);
-    if (waiting.state !== "input" || !still.ok || still.value.proposal_hash !== d.proposal!.proposal_hash) {
+    if (waiting.state !== "input" || !this.matches(d, waiting)) {
       throw new AgentError("lost", "TriageAgent no longer has the proposal you approved.");
     }
+    await this.approve(d);
+  }
+
+  private async approve(d: Dispute) {
     d.sent = true;
     await this.save(d);
-    await this.finish(d, await this.follow(await this.agent.send(this.decision(d, true), d.task), true));
+    await this.finish(d, await this.follow(await this.agent!.send(this.decision(d, true), d.task), true));
   }
 
   private async finish(d: Dispute, reply: AgentReply) {
@@ -243,6 +321,9 @@ export class Disputes {
 
   private async save(d: Dispute) {
     d.updatedAt = this.now().toISOString();
+    const text = EVENT[d.state](d);
+    const last = d.history?.at(-1);
+    if (last?.state !== d.state || last.text !== text) d.history = [...(d.history ?? []), { at: d.updatedAt, state: d.state, text }].slice(-MAX_HISTORY);
     await this.store.putDispute(d);
   }
 }

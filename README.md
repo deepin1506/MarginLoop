@@ -161,6 +161,8 @@ Verify finds settled trial orders whose shipping was billed above the rate table
 
 If the answer to an approval gets lost, MarginLoop says it doesn't know whether the ticket was filed. The next click looks the job up and doesn't file again.
 
+**Nothing is lost on a refresh or a restart.** Both agents save every step, and each one picks up where it stopped. The Verify screen keeps the filed ticket's text, a list of what happened, and a link to the same dispute on TriageAgent's own site. A link is shown only if it leads to `TRIAGE_AGENT_URL`. TriageAgent needs a database for this on a host that wipes its disk (its `DATABASE_URL`). Without one, a restart there forgets the dispute, and MarginLoop says so.
+
 The **Agents** screen shows each AI helper inside MarginLoop with its last job, and the card TriageAgent publishes about itself. It says "Connected" only after reading the card and having the key accepted.
 
 | Setting | What it is |

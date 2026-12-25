@@ -110,6 +110,8 @@ export interface Dispute {
   approvedBy?: string;
   ticket?: { number: string; team: string; assigned: boolean };
   error?: string;
+  link?: string; // this dispute on TriageAgent's own site
+  history?: { at: string; state: string; text: string }[];
 }
 export interface DisputeView {
   request: DisputeRequest | null;

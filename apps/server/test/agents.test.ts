@@ -52,6 +52,8 @@ class StandIn {
     skills: [{ id: "prepare-shipping-dispute", name: "Prepare a shipping dispute", description: "Prepares it.", tags: [] }],
   };
   down = false;
+  /** Refuses the connection, this many times. */
+  refusing = 0;
   /** Answers like a host whose app is still starting, this many times. */
   starting = 0;
   /** Fails after doing the work, so the caller never hears the answer. */
@@ -67,6 +69,7 @@ class StandIn {
     const seen: StandIn["requests"][number] = { method, url: String(input), key: headers.get("x-api-key"), redirect: init.redirect };
     this.requests.push(seen);
     if (this.down) throw new TypeError("fetch failed");
+    if (this.refusing > 0) throw (this.refusing--, new TypeError("fetch failed"));
     if (this.starting > 0) return this.starting--, new Response("<html>starting</html>", { status: 503 });
     if (method === "GET") return Response.json(this.card);
     if (seen.key !== KEY) return Response.json({ detail: "no" }, { status: 401 });
@@ -113,7 +116,7 @@ class StandIn {
   }
 }
 
-const connect = (s: StandIn, key = KEY) => new A2AAgent({ name: "TriageAgent", url: URL_, key, fetch: s.fetch, wakeMs: 1_000, wakePauseMs: 5 });
+const connect = (s: StandIn, key = KEY) => new A2AAgent({ name: "TriageAgent", url: URL_, key, fetch: s.fetch, wakeMs: 1_000, wakePauseMs: 5, restartMs: 60 });
 
 async function setup(standIn = new StandIn(), store = new MemoryStore(), connected = true) {
   const app = await buildApp({ engine, store, drafter: new FakeDrafter(), triageAgent: connected ? connect(standIn) : undefined, disputes: { pollMs: 5, giveUpMs: 300 } });
@@ -332,6 +335,115 @@ describe("when something breaks halfway", () => {
     const after = await setup(standIn, store);
     expect((await after.view()).dispute!.state).toBe("filed");
     expect(standIn.filed).toBe(1);
+  });
+});
+
+describe("nothing gets lost", () => {
+  const sentDecisions = (s: StandIn) => s.requests.filter((r) => (r.data as { kind?: string } | undefined)?.kind === "decision").map((r) => (r.data as { approved: boolean }).approved);
+
+  it("keeps the ticket's text and what happened, also after a restart", async () => {
+    const { standIn, store, proposed, decide } = await setup();
+    const { proposal } = await proposed();
+    await decide(true, proposal!.proposal_hash);
+    const d = (await (await setup(standIn, store)).view()).dispute!;
+    expect(d.proposal!.ticket.description).toBe(goodProposal().ticket.description);
+    expect(d.history!.map((h) => h.state)).toEqual(["asking", "awaiting_approval", "filing", "filed"]);
+    expect(d.history!.map((h) => h.text)).toContain("Kavita approved it.");
+  });
+
+  it("keeps an earlier try in the history", async () => {
+    const { standIn, proposed } = await setup();
+    standIn.down = true;
+    await proposed();
+    standIn.down = false;
+    expect((await proposed()).history!.map((h) => h.state)).toEqual(["asking", "failed", "asking", "awaiting_approval"]);
+  });
+
+  it("asks again by itself when TriageAgent forgot a proposal that was still being written", async () => {
+    const standIn = new StandIn();
+    standIn.slow = true;
+    const store = new MemoryStore();
+    const first = await setup(standIn, store);
+    await first.ask();
+    await expect.poll(async () => (await store.getDispute((await first.app.inject({ url: "/api/dispute" })).json().dispute.disputeId))?.task?.taskId).toBe("task-1");
+    standIn.tasks.clear();
+    standIn.slow = false;
+    expect((await (await setup(standIn, store)).view()).dispute!.state).toBe("awaiting_approval");
+    expect(standIn.filed).toBe(0);
+  });
+
+  it("asks when MarginLoop stopped before TriageAgent heard the request", async () => {
+    const { store, proposed } = await setup();
+    const { task: _, proposal: __, ...d } = await proposed();
+    await store.putDispute({ ...d, state: "asking" });
+    const after = await setup(new StandIn(), store);
+    expect((await after.view()).dispute!.state).toBe("awaiting_approval");
+    expect(after.standIn.tasks.size).toBe(1);
+  });
+
+  it("sends an approval again when it never arrived, and files once", async () => {
+    const { standIn, store, proposed } = await setup();
+    const d = await proposed();
+    await store.putDispute({ ...d, state: "filing", approvedBy: "Kavita", sent: true }); // stopped while sending
+    expect((await (await setup(standIn, store)).view()).dispute).toMatchObject({ state: "filed", ticket: { number: "INC0010001" } });
+    expect(standIn.filed).toBe(1);
+  });
+
+  it("never sends an approval for a proposal that changed", async () => {
+    const { standIn, store, proposed } = await setup();
+    const d = await proposed();
+    await store.putDispute({ ...d, state: "filing", approvedBy: "Kavita", sent: true });
+    standIn.tasks.set("task-1", { state: "INPUT_REQUIRED", data: { ...goodProposal(), proposal_hash: "c".repeat(64) } });
+    expect((await (await setup(standIn, store)).view()).dispute!.state).toBe("unconfirmed");
+    expect(sentDecisions(standIn)).toEqual([]);
+  });
+
+  it("wakes TriageAgent up when the seller approves much later", async () => {
+    const { standIn, proposed, decide, view } = await setup();
+    const { proposal } = await proposed();
+    standIn.starting = 3;
+    await decide(true, proposal!.proposal_hash);
+    expect((await view()).dispute!.state).toBe("filed");
+  });
+
+  it("waits out a restart that refuses connections for a moment", async () => {
+    const { standIn, proposed, decide, view } = await setup();
+    standIn.refusing = 3;
+    const { proposal, state } = await proposed();
+    expect(state).toBe("awaiting_approval");
+    standIn.refusing = 3;
+    await decide(true, proposal!.proposal_hash);
+    expect((await view()).dispute!.state).toBe("filed");
+  });
+
+  it("tells TriageAgent about a rejection it missed, once", async () => {
+    const { standIn, store, proposed, decide } = await setup();
+    const { proposal } = await proposed();
+    standIn.down = true;
+    await decide(false, proposal!.proposal_hash);
+    expect(standIn.tasks.get("task-1")!.state).toBe("INPUT_REQUIRED");
+    standIn.down = false;
+    const after = await setup(standIn, store);
+    await after.view();
+    await expect.poll(() => standIn.tasks.get("task-1")!.state).toBe("CANCELED");
+    await expect.poll(async () => (await after.view()).dispute!.untold).toBeUndefined();
+    const told = sentDecisions(standIn).length;
+    await after.view();
+    expect(sentDecisions(standIn)).toHaveLength(told);
+    expect(standIn.filed).toBe(0);
+  });
+
+  it.each([
+    ["its own site", `${URL_}/#disputes/task-1`, `${URL_}/#disputes/task-1`],
+    ["another site", "https://evil.example/#disputes/task-1", undefined],
+    ["a script", "javascript:alert(1)", undefined],
+    ["no address at all", "disputes/task-1", undefined],
+  ])("links to the dispute only on TriageAgent's own site: %s", async (_name, view_url, link) => {
+    const standIn = new StandIn();
+    standIn.proposal = { ...goodProposal(), view_url };
+    const d = await (await setup(standIn)).proposed();
+    expect(d.state).toBe("awaiting_approval");
+    expect(d.link).toBe(link);
   });
 });
 
