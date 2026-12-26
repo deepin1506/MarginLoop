@@ -1,4 +1,6 @@
 // Shapes returned by the API. Core result types are shared with the backend; workflow types are mirrored.
+import type { ComponentKey, DimensionKey } from "@marginloop/core";
+
 export type {
   BoxForecast,
   ComponentKey,
@@ -119,6 +121,21 @@ export interface DisputeView {
   dispute: Dispute | null;
 }
 
+export interface Explanation {
+  explanationId: string;
+  question: "profit" | ComponentKey;
+  state: "asking" | "done" | "failed";
+  startedAt: string;
+  updatedAt: string;
+  steps: { at: string; text: string }[];
+  result?: { answer: string; writtenBy: "gemini" | "rules"; model: string | null; lookAt: DimensionKey | null; putAside?: string };
+  error?: string;
+}
+export interface ExplanationsView {
+  connected: boolean;
+  questions: { id: Explanation["question"]; text: string; explanation: Explanation | null }[];
+}
+
 export interface LastJob {
   at: string;
   text: string;
@@ -126,7 +143,7 @@ export interface LastJob {
 export interface AgentsInfo {
   helpers: { id: "writer" | "checker" | "columns"; model: string | null; on: boolean; last: LastJob | null }[];
   agents: {
-    id: "triageagent";
+    id: "triageagent" | "drilldown";
     status: "not_set_up" | "unchecked" | "connected" | "unreachable" | "key" | "card" | "lost" | "answer";
     why?: string;
     host?: string;

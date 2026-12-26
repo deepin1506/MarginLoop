@@ -3,6 +3,7 @@
 
 import { AgentError, type A2AAgent, type AgentErrorKind, type CardSummary } from "./a2a-client";
 import type { Dispute, DisputeState } from "./disputes";
+import type { Explanation } from "./explanations";
 import type { Critic, WordingCheck } from "../critic/critic";
 import type { Proposal } from "../store/types";
 
@@ -16,8 +17,9 @@ export interface Helper {
   on: boolean;
   last: LastJob | null; // null when nothing happened since the server started
 }
+export type AgentId = "triageagent" | "drilldown";
 export interface ConnectedAgent {
-  id: "triageagent";
+  id: AgentId;
   status: "not_set_up" | "unchecked" | "connected" | AgentErrorKind;
   /** Why it isn't connected, in our own words. */
   why?: string;
@@ -27,7 +29,7 @@ export interface ConnectedAgent {
   last: LastJob | null;
 }
 
-/** Under the browser's own limit for one request, and longer than TriageAgent usually needs to wake up. */
+/** Under the browser's own limit for one request. An agent that needs longer to wake up is asked again by the page. */
 const CHECK_MS = 45_000;
 
 const DISPUTE_TEXT: Record<DisputeState, (d: Dispute) => string> = {
@@ -40,15 +42,19 @@ const DISPUTE_TEXT: Record<DisputeState, (d: Dispute) => string> = {
   unconfirmed: () => "Didn't confirm whether the dispute you approved was filed",
 };
 
+const EXPLAIN_TEXT: Record<Explanation["state"], string> = { asking: "Working on", done: "Answered", failed: "Couldn't answer" };
+
+type Seen = Pick<ConnectedAgent, "status" | "why" | "card" | "checkedAt">;
+
 export class Roster {
   private writer: LastJob | null = null;
   private checker: LastJob | null = null;
   private columns: LastJob | null = null;
-  private seen: Pick<ConnectedAgent, "status" | "why" | "card" | "checkedAt"> = { status: "unchecked" };
-  private checking?: Promise<void>;
+  private readonly seen: Record<AgentId, Seen> = { triageagent: { status: "unchecked" }, drilldown: { status: "unchecked" } };
+  private readonly checking = new Map<AgentId, Promise<void>>();
 
   constructor(
-    private readonly triage: A2AAgent | undefined,
+    private readonly others: Record<AgentId, A2AAgent | undefined>,
     private readonly critic: Critic | undefined,
     private readonly now: () => Date = () => new Date(),
   ) {}
@@ -72,27 +78,40 @@ export class Roster {
     ];
   }
 
-  agent(dispute: Dispute | null): ConnectedAgent {
-    const last = dispute && { at: dispute.updatedAt, text: DISPUTE_TEXT[dispute.state](dispute).trim() };
-    if (!this.triage) return { id: "triageagent", status: "not_set_up", last };
-    return { id: "triageagent", host: new URL(this.triage.origin).host, ...this.seen, last };
+  triageAgent(dispute: Dispute | null): ConnectedAgent {
+    return this.agent("triageagent", dispute && { at: dispute.updatedAt, text: DISPUTE_TEXT[dispute.state](dispute).trim() });
   }
 
-  /** Asks TriageAgent for its card and tries the key. Several visitors at once share one check. */
+  drilldown(latest: { question: string; explanation: Explanation } | null): ConnectedAgent {
+    return this.agent("drilldown", latest && { at: latest.explanation.updatedAt, text: `${EXPLAIN_TEXT[latest.explanation.state]} “${latest.question}”` });
+  }
+
+  private agent(id: AgentId, last: LastJob | null): ConnectedAgent {
+    const other = this.others[id];
+    if (!other) return { id, status: "not_set_up", last };
+    return { id, host: new URL(other.origin).host, ...this.seen[id], last };
+  }
+
+  /** Asks each agent for its card and tries the key. Several visitors at once share one check. */
   async check(): Promise<void> {
-    const { triage } = this;
-    if (!triage) return;
-    this.checking ??= triage
+    await Promise.all((Object.keys(this.others) as AgentId[]).map((id) => this.checkOne(id)));
+  }
+
+  private checkOne(id: AgentId): Promise<void> | undefined {
+    const other = this.others[id];
+    if (!other || this.checking.has(id)) return this.checking.get(id);
+    const check = other
       .check(CHECK_MS)
       .then(
-        (card) => void (this.seen = { status: "connected", card, checkedAt: this.now().toISOString() }),
+        (card) => void (this.seen[id] = { status: "connected", card, checkedAt: this.now().toISOString() }),
         (err: unknown) => {
           const known = err instanceof AgentError;
-          this.seen = { status: known ? err.kind : "answer", why: known ? err.message : "TriageAgent answered in a way MarginLoop doesn't understand.", checkedAt: this.now().toISOString() };
+          this.seen[id] = { status: known ? err.kind : "answer", why: known ? err.message : `${other.name} answered in a way MarginLoop doesn't understand.`, checkedAt: this.now().toISOString() };
         },
       )
-      .finally(() => (this.checking = undefined));
-    await this.checking;
+      .finally(() => this.checking.delete(id));
+    this.checking.set(id, check);
+    return check;
   }
 }
 

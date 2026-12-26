@@ -1,15 +1,16 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, messageOf } from "../api";
 import { count, inr, inrSigned, pct } from "../format";
 import type { ComponentKey, DimensionKey, MarginAnalysis, SourceOrderRow } from "../types";
+import { ExplainCard } from "./ExplainCard";
 import { RowBones } from "./loading";
 import { DataTable, PageHead, Stat } from "./ui";
 import { WaterfallChart } from "./WaterfallChart";
 
 const DIM_LABELS: Record<DimensionKey, string> = { zone: "Shipping zone", qty: "Units per order", status: "Order outcome", box: "Box" };
 
-/** `children` go right under the summary. */
-export function AnalyzeSection({ analysis, children }: { analysis: MarginAnalysis; children?: ReactNode }) {
+/** `children` go right under the summary. `canAsk` is off for uploads, whose figures never leave MarginLoop. */
+export function AnalyzeSection({ analysis, canAsk, children }: { analysis: MarginAnalysis; canAsk: boolean; children?: ReactNode }) {
   const a = analysis;
   const worst = a.drivers[0]!;
   const [selected, setSelected] = useState<ComponentKey>(worst.key);
@@ -20,6 +21,16 @@ export function AnalyzeSection({ analysis, children }: { analysis: MarginAnalysi
   const [ordersError, setOrdersError] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
   const [limit, setLimit] = useState(8);
+
+  const split = useRef<HTMLHeadingElement>(null);
+  const lookAt = (component: ComponentKey, by: DimensionKey) => {
+    setSelected(component);
+    setDimension(by);
+    setSegment(null);
+    setLimit(8);
+    split.current?.focus({ preventScroll: true });
+    split.current?.scrollIntoView({ block: "center" });
+  };
 
   const step = a.waterfall.steps.find((s) => s.key === selected)!;
   const breakdown = a.breakdowns[selected][dimension];
@@ -88,6 +99,7 @@ export function AnalyzeSection({ analysis, children }: { analysis: MarginAnalysi
       </section>
 
       {children}
+      {canAsk && <ExplainCard onLook={lookAt} />}
 
       <section className="card">
         <h2>What changed in each order</h2>
@@ -110,7 +122,7 @@ export function AnalyzeSection({ analysis, children }: { analysis: MarginAnalysi
 
       <section className="card">
         <div className="card-head">
-          <h2>
+          <h2 ref={split} tabIndex={-1}>
             {step.label}: {inr(step.baseValue)} → {inr(step.currentValue)} per order{" "}
             <span className={step.delta < 0 ? "neg" : "pos"}>({inrSigned(step.delta)} profit)</span>
           </h2>

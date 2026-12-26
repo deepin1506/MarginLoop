@@ -1,4 +1,5 @@
 import type { Dispute } from "../agents/disputes";
+import type { Explanation } from "../agents/explanations";
 import type { Proposal, Store, Ticket } from "./types";
 
 // Firestore-backed store for Cloud Run. Checked by hand against a real database, not by the automated tests.
@@ -14,6 +15,7 @@ export async function createFirestoreStore(opts: { projectId?: string; databaseI
   const proposals = db.collection(`${prefix}_proposals`);
   const tickets = db.collection(`${prefix}_tickets`);
   const disputes = db.collection(`${prefix}_disputes`);
+  const explanations = db.collection(`${prefix}_explanations`);
 
   return {
     kind: `firestore (${opts.projectId ?? "default project"}/${opts.databaseId ?? "(default)"})`,
@@ -52,6 +54,13 @@ export async function createFirestoreStore(opts: { projectId?: string; databaseI
     },
     async putDispute(d: Dispute) {
       await disputes.doc(d.disputeId).set(d);
+    },
+    async getExplanation(id: string) {
+      const snap = await explanations.doc(id).get();
+      return snap.exists ? (snap.data() as Explanation) : null;
+    },
+    async putExplanation(x: Explanation) {
+      await explanations.doc(x.explanationId).set(x);
     },
   };
 }

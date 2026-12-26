@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { COMPONENTS, DataError, DIMENSIONS, sourceOrders, type ComponentKey, type DimensionKey } from "@marginloop/core";
 import type { A2AAgent } from "./agents/a2a-client";
 import { Disputes, type DisputeOptions } from "./agents/disputes";
+import { Explanations } from "./agents/explanations";
 import { Roster } from "./agents/roster";
 import { registerAuth, type AuthOptions } from "./auth";
 import type { Critic } from "./critic/critic";
@@ -28,7 +29,8 @@ export interface AppDeps {
   auth?: AuthOptions;
   mapper?: SheetMapper; // suggests columns for uploaded sheets. By name when unset
   triageAgent?: A2AAgent; // prepares disputes, over A2A. Not connected when unset
-  disputes?: Pick<DisputeOptions, "pollMs" | "giveUpMs">; // shorter waits, for tests
+  drilldown?: A2AAgent; // explains why a figure moved, over A2A. Not connected when unset
+  disputes?: Pick<DisputeOptions, "pollMs" | "giveUpMs">; // shorter waits for other agents, for tests
   logger?: boolean;
   now?: () => Date;
 }
@@ -43,7 +45,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const demo: Dataset = { id: "demo", engine, workflow: new Workflow(engine, deps.store, deps.drafter, deps.now, deps.critic), told: [], notes: [], files: [] };
 
   const disputes = new Disputes(engine, deps.store, deps.triageAgent, { ...deps.disputes, now: deps.now, onError: (err) => app.log.error(err) });
-  const roster = new Roster(deps.triageAgent, deps.critic, deps.now);
+  const explanations = new Explanations(engine, deps.store, deps.drilldown, { ...deps.disputes, now: deps.now, onError: (err) => app.log.error(err) });
+  const roster = new Roster({ triageagent: deps.triageAgent, drilldown: deps.drilldown }, deps.critic, deps.now);
   const draft = async (d: Dataset, opts?: { offline?: boolean }) => {
     const p = await d.workflow.createProposal(opts);
     roster.drafted(p);
@@ -146,8 +149,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   // 5. Ask TriageAgent to dispute the overcharged shipping. Only the demo's made-up orders are ever sent.
-  const demoOnly = (req: FastifyRequest) => {
-    if (dataset(req).id !== demo.id) throw new HttpError(409, "Disputes work only with the demo seller's sample orders.");
+  const demoOnly = (req: FastifyRequest, what = "Disputes work") => {
+    if (dataset(req).id !== demo.id) throw new HttpError(409, `${what} only with the demo seller's sample orders.`);
   };
   app.get<{ Querystring: { waitMs?: string } }>("/api/dispute", async (req) => {
     demoOnly(req);
@@ -162,13 +165,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return disputes.decide(req.body ?? {});
   });
 
-  // Who works with MarginLoop. The check wakes TriageAgent, so it's separate from the quick answer.
+  // 6. Ask Drilldown why a figure moved. Only totals of the demo's made-up orders are ever sent.
+  app.get<{ Querystring: { waitMs?: string } }>("/api/explain", async (req) => {
+    demoOnly(req, "Drilldown works");
+    return explanations.view(Number(req.query.waitMs ?? 0) || 0);
+  });
+  app.post<{ Body: { question?: unknown; again?: unknown } | null }>("/api/explain", async (req, reply) => {
+    demoOnly(req, "Drilldown works");
+    return reply.status(202).send(await explanations.ask(req.body?.question, req.body?.again === true));
+  });
+
+  // Who works with MarginLoop. The check wakes the other agents, so it's separate from the quick answer.
   const agents = async () => ({
     helpers: roster.helpers(
       demo.workflow.drafterInfo.kind === "gemini" ? demo.workflow.drafterInfo.model : null,
       deps.mapper && !(deps.mapper instanceof NameMapper) ? "Gemini" : null,
     ),
-    agents: [roster.agent(await disputes.current())],
+    agents: [roster.triageAgent(await disputes.current()), roster.drilldown(await explanations.latest())],
   });
   app.get("/api/agents", agents);
   app.post("/api/agents/check", async () => {

@@ -149,6 +149,26 @@ export class A2AAgent {
     return this.reply(await this.call(() => client.getTask({ tenant: "", id: taskId, historyLength: 0 }, { signal: AbortSignal.timeout(CALL_MS) })));
   }
 
+  /** Asks until the task stops working. A few unanswered questions in a row are fine: the other agent may be restarting. */
+  async follow(reply: AgentReply, opts: { pollMs: number; giveUpMs: number; still?: (r: AgentReply) => boolean; onReply?: (r: AgentReply) => void }): Promise<AgentReply> {
+    const { pollMs, giveUpMs, still = (r) => r.state === "working", onReply } = opts;
+    const until = Date.now() + giveUpMs;
+    let misses = 0;
+    onReply?.(reply);
+    while (still(reply)) {
+      if (Date.now() > until) throw new AgentError("unreachable", `${this.name} took too long.`);
+      await sleep(pollMs);
+      try {
+        reply = await this.task(reply.taskId);
+        misses = 0;
+        onReply?.(reply);
+      } catch (err) {
+        if (!(err instanceof AgentError) || err.kind !== "unreachable" || ++misses > 3) throw err;
+      }
+    }
+    return reply;
+  }
+
   private connect(waitMs = this.wakeMs) {
     const attempt = (this.client ??= this.open(waitMs));
     attempt.catch(() => {

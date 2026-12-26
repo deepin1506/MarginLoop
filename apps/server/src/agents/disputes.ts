@@ -302,21 +302,9 @@ export class Disputes {
     await this.save(d);
   }
 
-  /** Asks until the task stops working. `decided`: still waiting for input means it hasn't read our answer yet. */
-  private async follow(reply: AgentReply, decided = false): Promise<AgentReply> {
-    const until = Date.now() + this.giveUpMs;
-    let misses = 0;
-    while (reply.state === "working" || (decided && reply.state === "input")) {
-      if (Date.now() > until) throw new AgentError("unreachable", "TriageAgent took too long.");
-      await sleep(this.pollMs);
-      try {
-        reply = await this.agent!.task(reply.taskId);
-        misses = 0;
-      } catch (err) {
-        if (!(err instanceof AgentError) || err.kind !== "unreachable" || ++misses > 3) throw err;
-      }
-    }
-    return reply;
+  /** `decided`: still waiting for input means it hasn't read our answer yet. */
+  private follow(reply: AgentReply, decided = false): Promise<AgentReply> {
+    return this.agent!.follow(reply, { pollMs: this.pollMs, giveUpMs: this.giveUpMs, still: (r) => r.state === "working" || (decided && r.state === "input") });
   }
 
   private async save(d: Dispute) {
