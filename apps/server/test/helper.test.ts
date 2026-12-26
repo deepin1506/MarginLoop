@@ -4,6 +4,8 @@ import { buildApp } from "../src/app";
 import { FakeDrafter } from "../src/drafter/fake";
 import { Engine } from "../src/engine";
 import type { HelperDeps } from "../src/helper/routes";
+import { loadConfig } from "../src/config";
+import { azureSay, MAX_SAY } from "../src/helper/say";
 import { geminiSpeech, isRecording, MAX_AUDIO_BYTES, MAX_SECONDS } from "../src/helper/speech";
 import { geminiTopic, TOPICS } from "../src/helper/topics";
 import type { GeminiJson } from "../src/llm/gemini-json";
@@ -156,5 +158,75 @@ describe("sorting an unusual question", () => {
     await hear(app, recording());
     await ask(app, { question: "yes, approve the plan" });
     expect((await app.inject({ url: "/api/tickets" })).json().tickets).toEqual([]);
+  });
+});
+
+describe("reading aloud with a natural voice (stubbed fetch)", () => {
+  const mp3 = Buffer.alloc(2000, 1);
+  function setup(answer: () => Response = () => new Response(mp3), opts: { dailyCharacters?: number; now?: () => Date } = {}) {
+    const calls: { url: string; headers: Record<string, string>; body: string }[] = [];
+    const send = (async (url: string, init: RequestInit) => {
+      calls.push({ url, headers: init.headers as Record<string, string>, body: String(init.body) });
+      return answer();
+    }) as typeof fetch;
+    return { calls, say: azureSay({ key: "test-key", region: "centralindia", voice: "en-IN-Test" }, { ...opts, fetch: send }) };
+  }
+
+  it("asks for the right language, and can't be tricked by symbols in the text", async () => {
+    const { calls, say } = setup();
+    expect(await say("घटा <break/> & \"x\"", "hi")).toEqual(mp3);
+    expect(calls[0]!.url).toBe("https://centralindia.tts.speech.microsoft.com/cognitiveservices/v1");
+    expect(calls[0]!.headers["Ocp-Apim-Subscription-Key"]).toBe("test-key");
+    expect(calls[0]!.body).toContain('<lang xml:lang="hi-IN">घटा &lt;break/&gt; &amp; &quot;x&quot;</lang>');
+    await say("hello", "en");
+    expect(calls[1]!.body).toContain('<voice name="en-IN-Test">hello</voice>');
+  });
+
+  it("makes the same sound once, and tries again after a failure", async () => {
+    const good = setup();
+    await Promise.all([good.say("a", "en"), good.say("a", "en")]);
+    await good.say("a", "en");
+    await good.say("a", "hi");
+    expect(good.calls).toHaveLength(2);
+    let ok = false;
+    const shaky = setup(() => (ok ? new Response(mp3) : new Response("", { status: 429 })));
+    await expect(shaky.say("a", "en")).rejects.toThrow("429");
+    ok = true;
+    expect(await shaky.say("a", "en")).toEqual(mp3);
+  });
+
+  it("stops at the day's limit, and starts again the next day", async () => {
+    let day = "2026-12-26T10:00:00Z";
+    const { calls, say } = setup(undefined, { dailyCharacters: 10, now: () => new Date(day) });
+    await say("12345678", "en");
+    await expect(say("abc", "en")).rejects.toThrow("limit");
+    await say("12345678", "en"); // already made
+    expect(calls).toHaveLength(1);
+    day = "2026-12-27T10:00:00Z";
+    await say("abc", "en");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("serves the sound to signed-in visitors only, and hides why it failed", async () => {
+    const say = vi.fn(async () => mp3);
+    const post = (app: Awaited<ReturnType<typeof start>>, payload: object) => app.inject({ method: "POST", url: "/api/helper/say", payload });
+    const app = await start({ say });
+    const res = await post(app, { text: " hello ", lang: "en" });
+    expect([res.statusCode, res.headers["content-type"], res.rawPayload.length]).toEqual([200, "audio/mpeg", 2000]);
+    expect(say).toHaveBeenCalledExactlyOnceWith("hello", "en");
+    expect((await app.inject({ url: "/api/health" })).json().naturalVoice).toBe(true);
+    for (const bad of [{ text: "", lang: "en" }, { text: "x".repeat(MAX_SAY + 1), lang: "en" }, { text: 5, lang: "en" }, { text: "x", lang: "xx" }]) expect((await post(app, bad)).statusCode).toBe(400);
+    expect((await post(await start({ say }, { passcode: "a-long-test-passcode" }), { text: "x", lang: "en" })).statusCode).toBe(401);
+    expect(say).toHaveBeenCalledTimes(1);
+    const failed = await post(await start({ say: async () => { throw new Error("Azure Speech answered 401"); } }), { text: "x", lang: "en" });
+    expect([failed.statusCode, failed.body.includes("401")]).toEqual([503, false]);
+    expect((await post(await start(), { text: "x", lang: "en" })).statusCode).toBe(503);
+  });
+
+  it("needs both settings, and a real region name", () => {
+    expect(loadConfig({}).azureVoice).toBeUndefined();
+    expect(() => loadConfig({ AZURE_SPEECH_KEY: "k" })).toThrow("both");
+    expect(() => loadConfig({ AZURE_SPEECH_KEY: "k", AZURE_SPEECH_REGION: "evil.example/x" })).toThrow("region name");
+    expect(loadConfig({ AZURE_SPEECH_KEY: "k", AZURE_SPEECH_REGION: "centralindia" }).azureVoice).toMatchObject({ key: "k", region: "centralindia" });
   });
 });

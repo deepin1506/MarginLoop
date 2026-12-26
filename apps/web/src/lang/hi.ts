@@ -1023,6 +1023,7 @@ export const hi: Record<string, string> = {
   "When you talk to me, Google turns your voice into text. MarginLoop doesn't keep the recording.": "जब आप बोलते हैं, Google आपकी आवाज़ को लिखाई में बदलता है। MarginLoop रिकॉर्डिंग नहीं रखता।",
   "Gemini, made by Google, sees the numbers it needs to write your plan.": "प्लान लिखने के लिए ज़रूरी आँकड़े Google का Gemini देखता है।",
   "Google may use what Gemini sees and hears to improve its products.": "Gemini जो देखता और सुनता है, उसे Google अपनी सेवाएँ सुधारने में इस्तेमाल कर सकता है।",
+  "When something is read aloud, Microsoft's voice service gets those words. It says it doesn't keep them.": "जब कुछ पढ़कर सुनाया जाता है, वे शब्द Microsoft की आवाज़ सेवा को जाते हैं। उसका कहना है कि वह उन्हें नहीं रखती।",
   "Ask me about your numbers in your own words. I can also open a screen for you.": "अपने हिसाब के बारे में अपने शब्दों में पूछें। कहें तो स्क्रीन भी खुल जाएगी।",
   "I can't say yes to a plan for you.": "प्लान को हाँ सिर्फ़ आप कह सकते हैं, मैं नहीं।",
   "Try one of these questions:": "इनमें से कोई सवाल पूछें:",

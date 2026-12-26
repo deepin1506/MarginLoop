@@ -35,7 +35,7 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 361 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper) |
+| `npm test` | 368 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
@@ -162,7 +162,7 @@ The **Ask** button is on every screen. A seller can speak, type or tap a ready q
 - **It can't say yes.** Saying "yes, start the plan" opens nothing and saves nothing. The helper explains that only the seller can decide, on the plan's own screen.
 - **It can ask Drilldown.** When a seller asks about one cost, Drilldown looks for the reason, and each step shows as it happens.
 - **Recordings aren't kept.** The mic starts with a tap and stops when the seller stops talking, after 20 seconds at most. The sound goes through the server to Google's speech model with storing turned off, and MarginLoop never saves or logs it. On the free Gemini plan, Google may use it to improve its products, and the note beside the mic says so.
-- **Listen** reads a screen or an answer aloud with the device's own voice. Hindi needs a Hindi voice on the device, and the app says so when there is none.
+- **Listen** reads a screen or an answer aloud. With an Azure Speech key it uses one natural Indian voice for English and Hindi ([`say.ts`](apps/server/src/helper/say.ts)). Without the key, without internet, or after 20,000 characters in a day, the device's own voice takes over. Hindi then needs a Hindi voice on the device, and the app says so when there is none. Microsoft gets the words that are read, and says it doesn't store them.
 
 Browsers allow the mic only on `https` addresses and on `localhost`. Without `GEMINI_API_KEY`, typing and reading aloud still work.
 
@@ -300,6 +300,8 @@ The receipt is a fingerprint, **not a signature**. The proof is that MarginLoop 
    | `GEMINI_THINKING` | `low` | Gemini 4 thinks at `high` by default, which is slow. Code checks every figure, so `low` is enough |
    | `GEMINI_CRITIC_MODEL` | `gemini-decision-2` | Reads the wording of each draft Gemini writes. Empty turns the second check off |
    | `GEMINI_SPEECH_MODEL` | `gemini-3.5-transcribe` | Writes down what sellers say. `GEMINI_MODEL` steps in when it can't be used. Empty turns talking off |
+   | `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | | Read aloud with a natural voice. Set both or neither |
+   | `AZURE_SPEECH_VOICE` | `en-IN-Arjun:DragonHDLatestNeural` | Any Azure voice that speaks both languages |
 3. **Refine the prompt in AI Studio.** Paste [`prompts/ticket-draft.system.md`](prompts/ticket-draft.system.md) as the system instruction. Paste the JSON schema from [`drafter/types.ts`](apps/server/src/drafter/types.ts) (`TICKET_DRAFT_JSON_SCHEMA`) as structured output. Use the evidence JSON from any proposal (`GET /api/proposals/:id` → `evidence`) as the user turn. Iterate, then paste the improved instruction back into the `.md` file. The server loads it at startup.
 
 The automated checks never call Gemini. They use `FakeDrafter` and a stubbed SDK client ([`test/gemini.test.ts`](apps/server/test/gemini.test.ts)).
@@ -354,6 +356,7 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | POST | `/api/explain` | `{ question, again }` → `202`. `again` asks for a new answer when there already is one |
 | POST | `/api/translations` | `{ lang, kind, id }` → an AI-written plan, ticket, answer or dispute in that language. It takes no free text |
 | POST | `/api/helper/hear?lang=` | A short WAV recording → `{ text }`. Nothing is kept |
+| POST | `/api/helper/say` | `{ text, lang }` → an MP3, up to 600 characters |
 | POST | `/api/helper/topic` | `{ question }` → `{ topic }`, always one from a fixed list |
 | GET | `/api/agents` | The AI helpers and connected agents, with their last jobs |
 | POST | `/api/agents/check` | Reads each agent's card and tries its key |

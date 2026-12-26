@@ -193,27 +193,108 @@ async function voiceFor(lang: string): Promise<SpeechSynthesisVoice | null> {
   return find();
 }
 
-/** Safari only lets a page talk later if it has already talked during a tap. Call this in the tap. */
+/** Set from the server's answer about what this copy can do. */
+let natural = false;
+export const setNaturalVoice = (on: boolean) => void (natural = on);
+
+let player: HTMLAudioElement | null = null;
+const SILENCE = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQQAAAAAAAAA";
+
+/** Phones only let a page make sound later if it has already done so during a tap. Call this in the tap. */
 export function allowSpeaking() {
   if (canSpeak()) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+  if (!natural || player) return;
+  player = new Audio(SILENCE);
+  player.play().catch(() => {}); // reading aloud then falls back to the device's own voice
+}
+
+/** Short enough that the first words come soon, long enough to sound like one person talking. */
+export function partsToSay(text: string, most = 300): string[] {
+  const parts: string[] = [];
+  for (const piece of piecesToSay(text)) {
+    const last = parts.at(-1);
+    if (last !== undefined && last.length + piece.length < most) parts[parts.length - 1] = `${last}\n${piece}`;
+    else parts.push(piece);
+  }
+  return parts;
+}
+
+async function soundOf(text: string, lang: string): Promise<string> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 10_000);
+  try {
+    const res = await fetch("/api/helper/say", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, lang }), signal: stop.signal });
+    if (!res.ok) throw new Error(String(res.status));
+    return URL.createObjectURL(await res.blob());
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Plays to the end. False when something else stopped it, such as a phone call. */
+function play(url: string): Promise<boolean> {
+  const p = player!;
+  return new Promise((resolve, reject) => {
+    p.onended = () => resolve(true);
+    p.onpause = () => !p.ended && resolve(false);
+    p.onerror = () => reject(new Error("can't play"));
+    p.src = url;
+    p.play().catch(reject);
+  });
+}
+
+/** Reads with the natural voice. Gives back whatever it couldn't read, so the device's own voice can go on from there. */
+async function sayNaturally(text: string, mine: number): Promise<string> {
+  const lang = currentLang();
+  const parts = partsToSay(text);
+  const next = (i: number) => (i < parts.length ? soundOf(parts[i]!, lang) : null);
+  let coming = next(0);
+  for (let i = 0; i < parts.length; i++) {
+    let url: string | null = null;
+    try {
+      url = await coming!;
+      if (mine !== turn) return "";
+      coming = next(i + 1);
+      coming?.catch(() => {}); // it's looked at when its turn comes
+      if (!(await play(url))) return "";
+    } catch {
+      return mine === turn ? parts.slice(i).join("\n") : "";
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+    }
+  }
+  return "";
+}
+
+function hush() {
+  if (canSpeak()) speechSynthesis.cancel();
+  if (player && !player.paused) player.pause();
 }
 
 /** Reads a text aloud in the seller's language. Whatever was being read before stops. */
 export async function speak(id: string, text: string): Promise<void> {
-  if (!canSpeak()) throw new VoiceError("This browser can't read aloud.");
   const mine = ++turn;
-  speechSynthesis.cancel();
+  hush();
   now(id);
-  const voice = await voiceFor(currentLang());
-  if (mine !== turn) return;
-  if (!voice) {
-    now(null);
-    throw new VoiceError("This device has no voice for your language, so it can't read this aloud.");
-  }
-  holding = piecesToSay(speakable(text)).map((piece) => Object.assign(new SpeechSynthesisUtterance(piece), { voice, lang: voice.lang, rate: 0.95 }));
+  allowSpeaking();
   const end = () => {
     if (mine === turn) now(null);
   };
+  let rest = speakable(text);
+  if (natural && navigator.onLine) rest = await sayNaturally(rest, mine);
+  if (mine !== turn) return;
+  if (!rest) return end();
+  if (!canSpeak()) {
+    end();
+    throw new VoiceError("This browser can't read aloud.");
+  }
+  const voice = await voiceFor(currentLang());
+  if (mine !== turn) return;
+  if (!voice) {
+    end();
+    throw new VoiceError("This device has no voice for your language, so it can't read this aloud.");
+  }
+  holding = piecesToSay(rest).map((piece) => Object.assign(new SpeechSynthesisUtterance(piece), { voice, lang: voice.lang, rate: 0.95 }));
   if (!holding.length) return end();
   holding.at(-1)!.onend = end;
   for (const u of holding) {
@@ -225,7 +306,7 @@ export async function speak(id: string, text: string): Promise<void> {
 export function stopSpeaking(only?: (id: string) => boolean) {
   if (speaking === null || (only && !only(speaking))) return;
   turn++;
-  speechSynthesis.cancel();
+  hush();
   now(null);
 }
 

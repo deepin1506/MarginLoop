@@ -92,6 +92,8 @@ export interface Health {
   seller: string;
   /** Whether this copy can turn speech into text. */
   voice?: boolean;
+  /** Whether it reads aloud with a natural voice, or the device's own. */
+  naturalVoice?: boolean;
 }
 
 export interface DisputeRequest {

@@ -5,16 +5,18 @@ import type { FastifyInstance } from "fastify";
 import { HttpError } from "../http-error";
 import { LlmError } from "../llm/errors";
 import { isRecording, isSpeechLang, MAX_AUDIO_BYTES, MAX_QUESTION, type Transcribe } from "./speech";
+import { MAX_SAY, type Say } from "./say";
 import type { FindTopic } from "./topics";
 
 export interface HelperDeps {
   transcribe?: Transcribe; // no talking when unset
   findTopic?: FindTopic; // only the web app's own word list when unset
+  say?: Say; // the device's own voice when unset
 }
 
 export const HEAR_ROUTE = "/api/helper/hear";
 
-export function registerHelper(app: FastifyInstance, { transcribe, findTopic }: HelperDeps): void {
+export function registerHelper(app: FastifyInstance, { transcribe, findTopic, say }: HelperDeps): void {
   app.addContentTypeParser("audio/wav", { parseAs: "buffer", bodyLimit: MAX_AUDIO_BYTES }, (_req, body, done) => done(null, body));
 
   app.post<{ Querystring: { lang?: unknown } }>(HEAR_ROUTE, { bodyLimit: MAX_AUDIO_BYTES }, async (req) => {
@@ -27,6 +29,21 @@ export function registerHelper(app: FastifyInstance, { transcribe, findTopic }: 
       app.log.error(err);
       if (err instanceof LlmError && err.temporary) throw new HttpError(503, "Google's speech service is busy. Try again, or type your question.");
       throw new HttpError(502, "Talking isn't working right now. Type your question instead.");
+    }
+  });
+
+  // The web app reads with the device's own voice when this fails, so the seller never sees these errors.
+  app.post<{ Body: { text?: unknown; lang?: unknown } | null }>("/api/helper/say", { bodyLimit: 8192 }, async (req, reply) => {
+    const { text, lang } = req.body ?? {};
+    if (!say) throw new HttpError(503, "There is no natural voice on this copy of MarginLoop.");
+    if (!isSpeechLang(lang)) throw new HttpError(400, "MarginLoop doesn't have that language yet.");
+    if (typeof text !== "string" || !text.trim() || text.length > MAX_SAY) throw new HttpError(400, "That text can't be read aloud.");
+    try {
+      const sound = await say(text.trim(), lang);
+      return reply.type("audio/mpeg").header("cache-control", "private, max-age=3600").send(sound);
+    } catch (err) {
+      app.log.warn({ why: (err as Error).message }, "natural voice failed");
+      throw new HttpError(503, "The natural voice isn't available right now.");
     }
   });
 

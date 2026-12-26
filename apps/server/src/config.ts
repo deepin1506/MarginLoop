@@ -1,4 +1,5 @@
 import { join, resolve } from "node:path";
+import type { AzureVoice } from "./helper/say";
 import { THINKING_LEVELS, type Thinking } from "./llm/gemini-json";
 
 const ROOT = resolve(import.meta.dirname, "..", "..", "..");
@@ -19,6 +20,8 @@ export interface Config {
   geminiThinking: Thinking;
   criticModel?: string;
   speechModel?: string;
+  /** Reads answers aloud. Off unless the key and region are set. */
+  azureVoice?: AzureVoice;
   mcp: { allowedHosts: string[]; apiKey?: string };
   passcode?: string;
   /** The agent that prepares disputes. Off unless both are set. */
@@ -41,6 +44,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!url !== !key) throw new Error(`Set both ${name}_URL and ${name}_KEY, or neither`);
     return url && key ? { url, key } : undefined;
   };
+  const speechKey = env.AZURE_SPEECH_KEY?.trim();
+  const speechRegion = env.AZURE_SPEECH_REGION?.trim();
+  if (!speechKey !== !speechRegion) throw new Error("Set both AZURE_SPEECH_KEY and AZURE_SPEECH_REGION, or neither");
+  if (speechRegion && !/^[a-z0-9]+$/.test(speechRegion)) throw new Error("AZURE_SPEECH_REGION must be a region name such as centralindia");
   return {
     port: Number(env.PORT ?? 8080),
     // Without a passcode, only this computer can open the app. Otherwise anyone on the same Wi-Fi could.
@@ -61,6 +68,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     criticModel: (env.GEMINI_CRITIC_MODEL ?? "gemini-decision-2") || undefined,
     // Writes down what sellers say to the helper. Empty turns talking off, and typing still works.
     speechModel: (env.GEMINI_SPEECH_MODEL ?? "gemini-3.5-transcribe") || undefined,
+    // One Indian voice that speaks both English and Hindi.
+    azureVoice: speechKey && speechRegion ? { key: speechKey, region: speechRegion, voice: env.AZURE_SPEECH_VOICE || "en-IN-Arjun:DragonHDLatestNeural" } : undefined,
     mcp: {
       // Hostnames that may call /mcp besides localhost, e.g. the Cloud Run hostname. Comma-separated.
       allowedHosts: (env.MCP_ALLOWED_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),

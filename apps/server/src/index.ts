@@ -9,6 +9,7 @@ import { loadPrompt, loadSystemInstruction } from "./drafter/prompt";
 import type { Drafter } from "./drafter/types";
 import { Engine } from "./engine";
 import type { HelperDeps } from "./helper/routes";
+import { azureSay } from "./helper/say";
 import { geminiSpeech } from "./helper/speech";
 import { geminiTopic } from "./helper/topics";
 import { GeminiJson, type GeminiOptions } from "./llm/gemini-json";
@@ -52,9 +53,11 @@ function makeTranslate(cfg: Config): TranslateSentences | undefined {
 }
 
 function makeHelper(cfg: Config): HelperDeps {
+  const say = cfg.azureVoice && azureSay(cfg.azureVoice);
   const key = geminiKey(cfg);
-  if (!key) return {};
+  if (!key) return { say };
   return {
+    say,
     transcribe: cfg.speechModel ? geminiSpeech(key, cfg.speechModel, { backupModel: cfg.geminiModel, log: logTry }) : undefined,
     findTopic: geminiTopic(quickGemini(cfg, key), loadPrompt(cfg.promptsDir, "helper-topic.system.md")),
   };
@@ -74,6 +77,7 @@ function makeCritic(cfg: Config): Critic | undefined {
 
 const cfg = loadConfig();
 const engine = new Engine(cfg.fixturesDir);
+const helper = makeHelper(cfg);
 const app = await buildApp({
   engine,
   store: await makeStore(cfg),
@@ -81,7 +85,7 @@ const app = await buildApp({
   critic: makeCritic(cfg),
   mapper: makeMapper(cfg),
   translate: makeTranslate(cfg),
-  helper: makeHelper(cfg),
+  helper,
   triageAgent: cfg.triageAgent && new A2AAgent({ name: "TriageAgent", ...cfg.triageAgent }),
   // Its host needs about a minute to wake it up, so it gets a little longer than the others.
   drilldown: cfg.drilldown && new A2AAgent({ name: "Drilldown", ...cfg.drilldown, wakeMs: 110_000 }),
@@ -91,3 +95,6 @@ const app = await buildApp({
   logger: true,
 });
 await app.listen({ port: cfg.port, host: cfg.host });
+console.log(
+  `\nMarginLoop: http://localhost:${cfg.port}\n  Speaking to it: ${helper.transcribe ? "on" : "OFF, because GEMINI_API_KEY isn't set"}\n  Reading aloud: ${helper.say ? "natural voice" : "the device's own voice"}\n`,
+);

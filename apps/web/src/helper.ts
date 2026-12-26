@@ -36,6 +36,8 @@ export interface Shop {
   forecast: BoxForecast;
   ticket: Ticket | null;
   isUpload: boolean;
+  /** Answers are read aloud by a voice from Microsoft, not by the device. */
+  naturalVoice?: boolean;
 }
 export interface Reply {
   /** One idea per line, ready to show and to read aloud. */
@@ -108,7 +110,7 @@ export function replyTo(topic: Topic, shop: Shop): Reply {
     case "helpers":
       return { lines: [t("Gemini writes the plan, and a second AI checks the words."), t("Drilldown looks for reasons, and TriageAgent prepares complaints."), t("None of them can say yes for you.")], page };
     case "privacy":
-      return { lines: [t("Your sheets aren't saved. They go when you close this tab."), t("When you talk to me, Google turns your voice into text. MarginLoop doesn't keep the recording."), t("Gemini, made by Google, sees the numbers it needs to write your plan."), t("Google may use what Gemini sees and hears to improve its products.")] };
+      return { lines: [t("Your sheets aren't saved. They go when you close this tab."), t("When you talk to me, Google turns your voice into text. MarginLoop doesn't keep the recording."), t("Gemini, made by Google, sees the numbers it needs to write your plan."), t("Google may use what Gemini sees and hears to improve its products."), ...(shop.naturalVoice ? [t("When something is read aloud, Microsoft's voice service gets those words. It says it doesn't keep them.")] : [])] };
     case "use":
       return { lines: [t("Ask me about your numbers in your own words. I can also open a screen for you."), t("I can't say yes to a plan for you."), t("Try one of these questions:")], suggest: true };
     case "hello":

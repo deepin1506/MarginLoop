@@ -87,6 +87,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     drafter: demo.workflow.drafterInfo,
     seller: engine.ds.seller.name,
     voice: deps.helper?.transcribe !== undefined,
+    naturalVoice: deps.helper?.say !== undefined,
   }));
 
   app.get("/api/dataset", async (req) => {

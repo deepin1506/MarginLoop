@@ -2,13 +2,14 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Engine } from "../../server/src/engine";
 import { isRecording } from "../../server/src/helper/speech";
+import { MAX_SAY } from "../../server/src/helper/say";
 import { TOPICS } from "../../server/src/helper/topics";
 import { factsIn } from "../../server/src/translate";
 import { ALL_TOPICS, pageOf, replyTo, suggestions, type Shop, type Topic } from "../src/helper";
 import { setLang } from "../src/i18n";
 import { findTopic } from "../src/lang/heard";
 import type { Ticket } from "../src/types";
-import { Listener, MAX_SECONDS, piecesToSay, RATE, resample, speakable, toWav } from "../src/voice";
+import { Listener, MAX_SECONDS, partsToSay, piecesToSay, RATE, resample, speakable, toWav } from "../src/voice";
 
 const engine = new Engine(join(import.meta.dirname, "..", "..", "..", "fixtures"));
 const shop: Shop = { analysis: engine.analysis, forecast: engine.forecast, ticket: null, isUpload: false };
@@ -159,5 +160,16 @@ describe("reading aloud", () => {
   });
   it("speaks in short pieces, without cutting an amount", () => {
     expect(piecesToSay("It was ₹1.50. Now less.\nWhy? पहली बात। दूसरी।")).toEqual(["It was ₹1.50.", "Now less.", "Why?", "पहली बात।", "दूसरी।"]);
+  });
+  it("sends long texts to the natural voice in parts the server takes, and loses nothing", () => {
+    const long = Array.from({ length: 30 }, (_, i) => `This is sentence number ${i} of the plan.`).join(" ");
+    const parts = partsToSay(long);
+    expect(parts.length).toBeGreaterThan(2);
+    expect(Math.max(...parts.map((p) => p.length))).toBeLessThanOrEqual(MAX_SAY);
+    expect(parts.join("\n").split("\n").join(" ")).toBe(long);
+  });
+  it("says who gets the words when the natural voice is on", () => {
+    expect(replyTo("privacy", shop).lines.join(" ")).not.toContain("Microsoft");
+    expect(replyTo("privacy", { ...shop, naturalVoice: true }).lines.join(" ")).toContain("Microsoft");
   });
 });
