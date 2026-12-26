@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, messageOf } from "../api";
 import type { ComponentKey, DimensionKey, Explanation, ExplanationsView } from "../types";
+import { t } from "../i18n";
 import { RowBones, Spinner } from "./loading";
 import { useToast } from "./toast";
 
@@ -73,10 +74,9 @@ export function ExplainCard({ onLook }: { onLook: (component: ComponentKey, spli
 
   return (
     <section className="card explain">
-      <h2>Ask Drilldown why</h2>
+      <h2>{t("Want to know why?")}</h2>
       <p className="muted">
-        Drilldown is a separate AI agent that looks for the reason behind a number. It gets only totals for each group of orders, never an order number or a name.
-        MarginLoop checks every number in its answer before you see it.
+        {t("Tap a question. Drilldown, an AI helper, looks for the reason. It sees only totals, never an order number or a name, and MarginLoop checks its numbers.")}
       </p>
       {!view && !error && <RowBones rows={2} />}
       {view && (
@@ -94,7 +94,7 @@ export function ExplainCard({ onLook }: { onLook: (component: ComponentKey, spli
           ))}
         </div>
       )}
-      {view && !view.connected && <p className="badge info">Drilldown isn't connected yet, so it can't answer. <a href="#agents">See your agents</a></p>}
+      {view && !view.connected && <p className="badge info">Drilldown isn't connected yet, so it can't answer. <a href="#agents">See your helpers</a></p>}
       {error && <p className="badge bad" role="alert">{error} <button className="link" onClick={() => { setError(null); void follow(); }}>Check again</button></p>}
 
       {x?.state === "asking" && <Live x={x} />}

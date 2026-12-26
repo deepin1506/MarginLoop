@@ -50,19 +50,19 @@ With no `GEMINI_API_KEY`, ticket drafting uses the **offline template**, the sam
 
 ## Demo script (about 4 minutes)
 
-Each step has its own screen: a side menu on a laptop, a row of steps on a tablet, tabs at the bottom on a phone.
+The app is made for sellers who don't read reports. Each screen gives one plain answer, and the next thing to do stays in view at the bottom. From opening the app to the result takes two taps: **See the plan**, then **Yes, start this plan**. **Help** explains every screen, underlined words explain themselves when tapped, and a four-card tour runs on the first visit. All the charts, tables and proof are one tap away, behind **Show details**.
 
 The seller is **Kalaa Ghar Studio, Jaipur** (synthetic). It sells one SKU, `KGS-MUG-350`, a hand-painted ceramic mug.
 
-**1 · Analyze.** October's festive sale lifted settled orders from **120 → 190** (+58%), but profit per order fell from **₹125.04 → ₹64.25**. The waterfall breaks the −₹60.80 into discounts −₹33.00, returns −₹24.43, forward shipping −₹9.60 and commission +₹6.23 (lower prices mean lower commission). The footer confirms the bars reconcile to the change. Click **Shipping**: split by zone, it's all *mix*. National orders went from 25% → 50% while each zone's rate stayed the same, because the oversized box is billed at the 1 kg slab. Click **Returns**, split by outcome: damaged returns drive it. Every split links to its source orders.
+**1 · Problem.** The screen says "You earn ₹60.80 less on each order", then the three biggest reasons, then one thing to try. For the full working, open **Show details**. October's festive sale lifted settled orders from **120 → 190** (+58%), but profit per order fell from **₹125.04 → ₹64.25**. The waterfall breaks the −₹60.80 into discounts −₹33.00, returns −₹24.43, forward shipping −₹9.60 and commission +₹6.23 (lower prices mean lower commission). The footer confirms the bars reconcile to the change. Click **Shipping**: split by zone, it's all *mix*. National orders went from 25% → 50% while each zone's rate stayed the same, because the oversized box is billed at the 1 kg slab. Click **Returns**, split by outcome: damaged returns drive it. Every split links to its source orders.
 
-**2 · Forecast.** Replaying the 171 eligible single-unit October orders in the smaller `B-SLIM` box (13×11×12 cm, molded pulp insert) drops the billed slab from 1 kg to 0.5 kg. Projected saving: **₹38.30 per order** (shipping ₹28.84, packaging ₹5.00, reverse shipping ₹4.46). The calibration badge shows that the sample rate table reproduces all 171 observed shipping fees. Assumptions are listed, including "no reduction in damage assumed". The target, set by code at 80% of projection: **≥ ₹30 per settled order across ≥ 30 settled orders**.
+**2 · Plan.** Opening the screen prepares the plan, and nothing is saved until the seller says yes. The exact text the yes is for comes first. **Show details** has the proof: every figure next to its computed value, every cited order ID with the reason it was chosen, the system-set target, and the forecast. Replaying the 171 eligible single-unit October orders in the smaller `B-SLIM` box (13×11×12 cm, molded pulp insert) drops the billed slab from 1 kg to 0.5 kg. Projected saving: **₹38.30 per order** (shipping ₹28.84, packaging ₹5.00, reverse shipping ₹4.46). The calibration badge shows that the sample rate table reproduces all 171 observed shipping fees. Assumptions are listed, including "no reduction in damage assumed". The target, set by code at 80% of projection: **≥ ₹30 per settled order across ≥ 30 settled orders**.
 
-**3 · Ticket.** Click **Draft trial proposal**. The preview shows the draft beside its evidence: every figure next to its computed value, every cited order ID with the reason it was chosen, and the system-set target. Click **Approve & create ticket**, then **Retry approval** a few times. The log shows one `Created` and then `Returned existing` with the same `ML-…` ID.
+**3 · Your OK.** Tap **Yes, start this plan**. The app saves one ticket and moves on to the result. To show that a second one can't be made, go back to **Plan**, open **Show details** and tap **Say yes again**: the same `ML-…` ID comes back.
 
-**4 · Verify.** Click **Load December settlement & verify**. Of 96 trial orders, **58 have settled** and **38 are pending**. Pending orders are listed and kept out of every per-order figure. Observed saving: **₹61.51 per order, target met**. Shipping + packaging alone (₹32.21) clears the target too. The page flags that the returns saving rests on just 5 returns. It also lists 3 orders billed above the projected slab, likely weight disputes to raise with the marketplace.
+**4 · Result.** The sample shop jumps ahead to 20 December. The answer leads with the part that's certain: **₹32.21 saved per order on delivery and packing**, against a goal of ₹30. It says that returns are too early to judge, and offers to dispute ₹84.00 of extra delivery charges. In **Show details**: of 96 trial orders, **58 have settled** and **38 are pending**. Pending orders are listed and kept out of every per-order figure. Observed saving: **₹61.51 per order, target met**. Shipping + packaging alone (₹32.21) clears the target too. The page flags that the returns saving rests on just 5 returns. It also lists 3 orders billed above the projected slab, likely weight disputes to raise with the marketplace.
 
-Then scroll to **Was it the new box, or just December?** Every second single-mug order stayed in the old box on the same dates. Against those, the shipping and packaging saving is **proven** (₹35.66, likely ₹29.90 to ₹41.41). The returns saving is **too early to tell** (₹21.60, likely −₹28.96 to ₹72.17).
+There, too, is **Was it the new box, or just December?** Every second single-mug order stayed in the old box on the same dates. Against those, the shipping and packaging saving is **proven** (₹35.66, likely ₹29.90 to ₹41.41). The returns saving is **too early to tell** (₹21.60, likely −₹28.96 to ₹72.17).
 
 ## How the numbers work
 
@@ -155,7 +155,7 @@ MarginLoop asks two separate agents for help, each in its own repo. They talk ov
 
 ### Drilldown explains a change
 
-The Analyze screen offers fixed questions: why profit per order moved, and why its biggest costs did.
+The Problem screen offers fixed questions: why profit per order moved, and why its biggest costs did.
 
 | Step | Who | What happens |
 |---|---|---|
@@ -175,7 +175,7 @@ Verify finds settled trial orders whose shipping was billed above the rate table
 
 | Step | Who | What happens |
 |---|---|---|
-| 1 | Seller | Clicks **Ask TriageAgent to prepare a dispute** on the Verify screen |
+| 1 | Seller | Taps **Write my complaint** on the Result screen |
 | 2 | MarginLoop | Sends the order rows and amounts it calculated. No free text and no names |
 | 3 | TriageAgent | Picks the team, writes the ticket, then stops and asks for approval (`INPUT_REQUIRED`) |
 | 4 | MarginLoop | Checks every order and amount against what it sent. An extra or changed figure stops the proposal |
@@ -186,11 +186,11 @@ Verify finds settled trial orders whose shipping was billed above the rate table
 
 If the answer to an approval gets lost, MarginLoop says it doesn't know whether the ticket was filed. The next click looks the job up and doesn't file again.
 
-**Nothing is lost on a refresh or a restart.** Both agents save every step, and each one picks up where it stopped. The Verify screen keeps the filed ticket's text, a list of what happened, and a link to the same dispute on TriageAgent's own site. A link is shown only if it leads to `TRIAGE_AGENT_URL`. TriageAgent needs a database for this on a host that wipes its disk (its `DATABASE_URL`). Without one, a restart there forgets the dispute, and MarginLoop says so.
+**Nothing is lost on a refresh or a restart.** Both agents save every step, and each one picks up where it stopped. The Result screen keeps the filed ticket's text, a list of what happened, and a link to the same dispute on TriageAgent's own site. A link is shown only if it leads to `TRIAGE_AGENT_URL`. TriageAgent needs a database for this on a host that wipes its disk (its `DATABASE_URL`). Without one, a restart there forgets the dispute, and MarginLoop says so.
 
-### The Agents screen and settings
+### The Helpers screen and settings
 
-The **Agents** screen shows each AI helper inside MarginLoop with its last job, and the card each separate agent publishes about itself. It says "Connected" only after reading the card and having the key accepted.
+The **Helpers** screen shows each AI helper inside MarginLoop with its last job, and the card each separate agent publishes about itself. It says "Connected" only after reading the card and having the key accepted.
 
 | Setting | What it is |
 |---|---|
@@ -338,7 +338,7 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 ```
 packages/core/        Pure TypeScript calculations (no I/O): profit, contribution, forecast, verify, CSV validation
 apps/server/          Fastify API, MCP server, Gemini drafter, guardrails, second AI check, workflow, A2A client, memory/file/Firestore stores
-apps/web/             React + Vite UI. One screen per step, with layouts for phone, tablet and laptop (App.tsx, ui.tsx, styles.css)
+apps/web/             React + Vite UI. A simple screen per step with the details behind it, and layouts for phone, tablet and laptop (App.tsx, ui.tsx, styles.css). Plain words and their meanings are in words.ts
 fixtures/             Synthetic orders, settlements, boxes, rate table, manifest.json
 scripts/              Fixture generator, Gemini checks and timings
 evals/                Drafts with a known answer, to measure the second AI check

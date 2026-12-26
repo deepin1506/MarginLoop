@@ -1,23 +1,24 @@
 import { useState } from "react";
 import { count, inr, inrSigned } from "../format";
 import type { BoxForecast } from "../types";
-import { DataTable, PageHead, Stat } from "./ui";
+import { DataTable, Stat } from "./ui";
 
 const LABELS = { shipping: "Forward shipping", packaging: "Packaging", returns: "Returns (reverse shipping)" } as const;
 
-export function ForecastSection({ forecast: f, isUpload }: { forecast: BoxForecast; isUpload: boolean }) {
+/** The working behind the plan's saving. What the seller must not miss stays on the plan itself. */
+export function ForecastDetails({ forecast: f }: { forecast: BoxForecast }) {
   const [limit, setLimit] = useState(10);
   const rows = [...f.rows].sort((a, b) => b.saving - a.saving || a.orderId.localeCompare(b.orderId));
   const calibrated = f.calibration.matched === f.calibration.checked;
 
   return (
     <>
-      <PageHead title="What if single-unit orders ship in a smaller box?">
-        {f.fromBox.boxCode} ({f.fromBox.lengthCm}×{f.fromBox.widthCm}×{f.fromBox.heightCm} cm) → {f.toBox.boxCode} ({f.toBox.lengthCm}×{f.toBox.widthCm}×
-        {f.toBox.heightCm} cm) · replaying {count(f.eligibleOrders)} eligible orders
-      </PageHead>
-
       <section className="card">
+        <h2>The forecast</h2>
+        <p className="muted">
+          {f.fromBox.boxCode} ({f.fromBox.lengthCm}×{f.fromBox.widthCm}×{f.fromBox.heightCm} cm) → {f.toBox.boxCode} ({f.toBox.lengthCm}×{f.toBox.widthCm}×
+          {f.toBox.heightCm} cm) · replaying {count(f.eligibleOrders)} eligible orders
+        </p>
         <div className="stats">
           <Stat lead label="Projected savings per order" value={inr(f.savingsPerOrder.total)} sub={`on ${count(f.eligibleOrders)} eligible orders`} />
           <Stat label="On the later month's eligible orders" value={inr(f.periodSavings, true)} sub={`${count(f.excluded.length)} orders excluded`} />
@@ -48,11 +49,6 @@ export function ForecastSection({ forecast: f, isUpload }: { forecast: BoxForeca
           {calibrated ? "✓" : "!"} Calibration: {f.calibration.note}
           {!calibrated && " The forecast uses sample rates that don't match these real fees, so treat the savings as a rough guide."}
         </p>
-        {isUpload && (
-          <p className="muted small">
-            {f.fromBox.boxCode} and {f.toBox.boxCode} are MarginLoop's sample boxes. Check that your product fits {f.toBox.lengthCm}×{f.toBox.widthCm}×{f.toBox.heightCm} cm before you try this.
-          </p>
-        )}
       </section>
 
       <section className="card">

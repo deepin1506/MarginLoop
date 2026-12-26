@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, messageOf } from "../api";
 import { inr } from "../format";
+import { t } from "../i18n";
 import type { Dispute, DisputeView } from "../types";
 import { BusyButton, RowBones, Spinner } from "./loading";
 import { useToast } from "./toast";
@@ -77,19 +78,21 @@ export function DisputeCard({ defaultApprover }: { defaultApprover: string }) {
     view?.connected ? (
       <BusyButton className="primary" onClick={ask} busy={busy === "ask"} busyLabel="Asking…" disabled={!!busy}>{label}</BusyButton>
     ) : (
-      <p className="badge warn">TriageAgent isn't connected, so it can't prepare this. <a href="#agents">See your agents</a></p>
+      <p className="badge warn">TriageAgent isn't connected, so it can't prepare this. <a href="#agents">See your helpers</a></p>
     );
 
   return (
     <section className="card dispute">
-      <h2>Get the shipping overcharge back</h2>
+      <h2>{request ? t("You may have paid {amount} too much for delivery", { amount: inr(request.total_overcharged) }) : t("Checking your delivery charges…")}</h2>
       {!view && !error && <RowBones rows={3} />}
       {request && (
         <>
-          <p className="muted">
-            The marketplace billed {request.orders.length} settled trial {request.orders.length === 1 ? "order" : "orders"} above the rate table.
-            TriageAgent, a separate AI agent, can write the dispute. MarginLoop sends it only the rows below, and nothing is filed until you approve.
+          <p>
+            {request.orders.length === 1 ? t("One order was charged more than our rate list.") : t("{n} orders were charged more than our rate list.", { n: request.orders.length })}{" "}
+            {t("TriageAgent, an AI helper, can write the complaint for you. Nothing is filed until you say yes.")}
           </p>
+          <details>
+            <summary>{t("See the orders that are sent to TriageAgent")}</summary>
           <DataTable
             label="Orders billed above the rate table"
             rows={request.orders}
@@ -104,27 +107,28 @@ export function DisputeCard({ defaultApprover }: { defaultApprover: string }) {
             ]}
             total={["Total", null, null, null, null, <b>{inr(request.total_overcharged)}</b>]}
           />
+          </details>
         </>
       )}
       {error && <p className="badge bad" role="alert">{error} <button className="link" onClick={() => { setError(null); void follow(); }}>Check again</button></p>}
 
-      {view && !d && <div className="dispute-next">{askButton("Ask TriageAgent to prepare a dispute")}</div>}
+      {view && !d && <div className="dispute-next">{askButton(t("Write my complaint"))}</div>}
 
       {d?.state === "asking" && <Working text="TriageAgent is preparing your dispute." since={d.updatedAt} />}
       {d?.state === "filing" && <Working text="Approved. TriageAgent is filing the ticket." since={d.updatedAt} />}
 
       {d?.state === "awaiting_approval" && d.proposal && (
         <div className="dispute-review">
-          <h3>What TriageAgent wants to file</h3>
+          <h3>{t("Read the complaint first")}</h3>
           <TicketText p={d.proposal} />
           <p className="small">Every order and amount matches what MarginLoop sent. The wording is TriageAgent's, so read it before you approve.</p>
           <p className="muted small">This goes into TriageAgent's practice ticket system, not to a real marketplace.</p>
           <div className="actions">
             <label>
-              Approving as <input value={approver} maxLength={80} onChange={(e) => setApprover(e.target.value)} />
+              {t("Your name")} <input value={approver} maxLength={80} onChange={(e) => setApprover(e.target.value)} />
             </label>
-            <BusyButton className="primary" onClick={() => decide(true)} busy={busy === "approve"} busyLabel="Filing…" disabled={!!busy || !approver.trim()}>Approve and file</BusyButton>
-            <BusyButton onClick={() => decide(false)} busy={busy === "reject"} busyLabel="Rejecting…" disabled={!!busy}>Reject</BusyButton>
+            <BusyButton className="primary" onClick={() => decide(true)} busy={busy === "approve"} busyLabel="Filing…" disabled={!!busy || !approver.trim()}>{t("Yes, file it")}</BusyButton>
+            <BusyButton onClick={() => decide(false)} busy={busy === "reject"} busyLabel="Wait…" disabled={!!busy}>{t("No")}</BusyButton>
           </div>
         </div>
       )}

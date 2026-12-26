@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, messageOf } from "../api";
 import type { AgentsInfo, LastJob } from "../types";
+import { t } from "../i18n";
 import { BusyButton, RowBones, Spinner } from "./loading";
 import { PageHead } from "./ui";
 
@@ -58,14 +59,14 @@ export function AgentsSection({ active }: { active: boolean }) {
 
   return (
     <>
-      <PageHead title="The agents that work with you">
-        Some are part of MarginLoop. Others are separate agents that it asks for help. None of them can approve anything for you.
+      <PageHead title={t("Your AI helpers")}>
+        {t("Each one does a small job for you. None of them can say yes for you.")}
       </PageHead>
       {error && <p className="badge bad" role="alert">{error} <button className="link" onClick={() => void refresh()}>Try again</button></p>}
 
       <section className="card">
         <div className="card-head">
-          <h2>Separate agents</h2>
+          <h2>{t("Helpers from outside")}</h2>
           {info?.agents.some((a) => a.status !== "not_set_up") && <BusyButton onClick={() => void refresh()} busy={checking} busyLabel="Checking…">Check again</BusyButton>}
         </div>
         <p className="muted">MarginLoop talks to these over A2A (Agent2Agent), an open standard. Each agent describes itself on a card that MarginLoop reads from the agent.</p>
@@ -76,7 +77,7 @@ export function AgentsSection({ active }: { active: boolean }) {
       </section>
 
       <section className="card">
-        <h2>Inside MarginLoop</h2>
+        <h2>{t("Helpers inside MarginLoop")}</h2>
         {!info && !error && <RowBones rows={3} />}
         <ul className="helpers">
           {info?.helpers.map((h) => (

@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, messageOf } from "../api";
 import { count, inr, inrSigned, pct } from "../format";
+import { t } from "../i18n";
 import type { GroupComparison, Ticket, TrialVerification } from "../types";
 import { DisputeCard } from "./DisputeCard";
-import { BusyButton } from "./loading";
-import { useToast } from "./toast";
-import { DataTable, PageHead, Stat } from "./ui";
+import { Term } from "./Help";
+import { RowBones, Spinner } from "./loading";
+import { DataTable, Icon, More, NextBar, PageHead, Progress, Stat, type IconName } from "./ui";
 
 const VERDICT = {
   met: { text: "Target met", cls: "ok", icon: "✓" },
@@ -19,73 +20,142 @@ const ROWS = [
   { k: "returns", label: "Returns" },
 ] as const;
 
-export function VerifySection({ ticket, onTicket }: { ticket: Ticket | null; onTicket: (t: Ticket) => void }) {
+const longDate = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
+
+interface Answer {
+  tone: "ok" | "warn" | "bad";
+  title: string;
+  text: string;
+  saved: number;
+  savedOn: string;
+}
+
+/**
+ * The verdict in one line. It leads with delivery and packing, because those are compared order by order.
+ * Returns only count towards a plain "yes" when delivery and packing reach the goal without them.
+ */
+function answerOf(v: TrialVerification): Answer {
+  const goal = inr(v.target.minSavingsPerOrder, true);
+  const sure = { saved: v.savingsExcludingReturns, savedOn: t("saved on delivery and packing, for each order") };
+  const all = { saved: v.observedSavings.total, savedOn: t("saved on each order, with returns counted") };
+  if (v.verdict === "insufficient_data") return { tone: "warn", title: t("It's too early to say"), text: t("Only {n} orders are paid so far. We need at least {min}.", { n: count(v.settledOrders), min: v.target.minSettledOrders }), ...all };
+  if (v.verdict === "not_met") return { tone: "bad", title: t("No, it didn't save enough"), text: t("The goal was {goal} an order.", { goal }), ...all };
+  if (v.metExcludingReturns) return { tone: "ok", title: t("Yes, the smaller box worked"), text: t("The goal was {goal} an order.", { goal }), ...sure };
+  return { tone: "warn", title: t("It looks good, but wait a little"), text: t("The goal was {goal} an order. It was reached only because fewer items came back, and that can change.", { goal }), ...all };
+}
+
+export function VerifySection({ active, ticket, onTicket }: { active: boolean; ticket: Ticket | null; onTicket: (t: Ticket) => void }) {
   const [v, setV] = useState<TrialVerification | null>(null);
   const [groups, setGroups] = useState<GroupComparison | null>(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [limit, setLimit] = useState(10);
-  const [pendingLimit, setPendingLimit] = useState(10);
-  const toast = useToast();
-  const checked = ticket?.verification; // from an earlier visit or before a refresh
+  const [more, setMore] = useState(false);
+  const asking = useRef(false);
 
   const verify = async () => {
-    setBusy(true);
+    if (asking.current) return;
+    asking.current = true;
     setError(null);
     try {
       const res = await api.post<{ ticket: Ticket; verification: TrialVerification; comparison?: GroupComparison }>(`/api/tickets/${ticket!.ticketId}/verify`);
       setV(res.verification);
       setGroups(res.comparison ?? null);
       onTicket(res.ticket);
-      if (!checked) toast.show({ id: "verify", tone: "ok", text: "Trial checked. The result is saved with your ticket." });
     } catch (e) {
       setError(messageOf(e));
     } finally {
-      setBusy(false);
+      asking.current = false;
     }
   };
 
-  // Checked before a refresh: bring the whole result back without another click.
-  const again = checked ? ticket.ticketId : null;
+  // Opening this screen is enough to see the result.
+  const id = ticket?.ticketId;
   useEffect(() => {
-    if (again && !v) void verify();
-  }, [again]);
+    if (active && id && !v) void verify();
+  }, [active, id]);
+
+  if (!ticket) {
+    return (
+      <>
+        <Progress at={4} done={2} />
+        <PageHead title={t("Nothing to check yet")}>{t("First say yes to the plan. Then this screen tells you if it saved you money.")}</PageHead>
+        <NextBar text={t("Read the plan first")}><a className="button primary" href="#plan">{t("See the plan")}</a></NextBar>
+      </>
+    );
+  }
+  if (!v) {
+    return (
+      <>
+        <Progress at={4} done={3} />
+        <PageHead title={t("Did the smaller box help?")} />
+        {error ? (
+          <p className="badge bad" role="alert">{error} <button className="link" onClick={() => void verify()}>{t("Try again")}</button></p>
+        ) : (
+          <section className="card">
+            <p className="muted waiting" role="status"><Spinner /> {t("Checking your payments…")}</p>
+            <RowBones rows={5} />
+          </section>
+        )}
+      </>
+    );
+  }
+
+  const a = answerOf(v);
+  const returns = groups?.parts.find((p) => p.key === "returns");
+  const returnsProven = returns?.verdict === "proven";
+  const paid = t("This counts the {n} test orders you've been paid for.", { n: count(v.settledOrders) });
+  const lines: { key: string; icon: IconName; tone: string; text: ReactNode }[] = [
+    // The headline already gives this amount when it's the one that decided the answer.
+    ...(a.saved === v.savingsExcludingReturns ? [] : [{ key: "part", icon: "truck" as const, tone: "", text: t("Delivery and packing alone saved {amount} an order.", { amount: inr(v.savingsExcludingReturns) }) }]),
+    {
+      key: "returns",
+      icon: returnsProven ? "verify" : "clock",
+      tone: returnsProven ? "ok" : "warn",
+      text: returnsProven
+        ? t("Returns cost {amount} less on each order.", { amount: inr(v.observedSavings.returns) })
+        : <><Term id="returns">{t("Returns")}</Term>: {t(v.observedSavings.returns >= 0 ? "{amount} less an order, but only {n} items came back. It's too early to thank the new box." : "{amount} more an order, but only {n} items came back. It's too early to blame the new box.", { amount: inr(Math.abs(v.observedSavings.returns)), n: v.returnedSettledOrders })}</>,
+    },
+    ...(v.pending.length ? [{ key: "pending", icon: "clock" as const, tone: "warn", text: t("{n} more orders are waiting for payment. They aren't counted yet.", { n: count(v.pending.length) }) }] : []),
+  ];
 
   return (
     <>
-      <PageHead title="Did the trial actually help?">
-        Compares settled trial orders in the later payout with the forecast. Pending orders stay out.
+      <Progress at={4} done={3} />
+      <PageHead title={t("Did the smaller box help?")}>
+        {t("This is a sample shop, so we jumped ahead to {date} to show you the result.", { date: longDate(v.settlementAsOf) })}
       </PageHead>
 
-      {!v && (
-        <section className="card empty">
-          {ticket ? (
-            <>
-              <h2>{ticket.title}</h2>
-              <p className="muted">
-                {checked
-                  ? `Checked on ${new Date(checked.verifiedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}. ${checked.verdictReason}`
-                  : `The target: ${ticket.target.description}`}
-              </p>
-              <BusyButton className="primary" onClick={verify} busy={busy} busyLabel="Loading settlement…">
-                {checked ? "Show the full result" : "Load December settlement & verify"}
-              </BusyButton>
-            </>
-          ) : (
-            <>
-              <h2>There's no trial to check yet</h2>
-              <p className="muted">Approve the trial ticket first. Then this screen compares the later payout with the forecast.</p>
-              <a className="button primary" href="#ticket">Go to the ticket</a>
-            </>
-          )}
-        </section>
-      )}
-      {error && <p className="badge bad" role="alert">{error}</p>}
+      <section className={`card simple answer ${a.tone}`}>
+        <div className="answer-head" role="status">
+          <span className="answer-icon"><Icon name={a.tone === "ok" ? "verify" : a.tone === "warn" ? "clock" : "alert"} /></span>
+          <div>
+            <h2>{a.title}</h2>
+            <p className="answer-saved"><b className={a.saved < 0 ? "neg" : "pos"}>{inr(a.saved)}</b> {a.savedOn}</p>
+            <p>{a.text} {paid}</p>
+          </div>
+        </div>
+        <ul className="answer-lines">
+          {lines.map((l) => <li key={l.key} className={l.tone}><Icon name={l.icon} /><span>{l.text}</span></li>)}
+        </ul>
+      </section>
 
-      {v && (
-        <>
+      {error && <p className="badge bad" role="alert">{error}</p>}
+      {v.exceptions.length > 0 && <DisputeCard defaultApprover={ticket.approvedBy} />}
+
+      <More open={more} onOpen={setMore} hint={t("The fair comparison, the limits of this result and every order")}>
+        <VerifyDetails v={v} groups={groups} />
+      </More>
+    </>
+  );
+}
+
+/** The full working behind the answer. */
+function VerifyDetails({ v, groups }: { v: TrialVerification; groups: GroupComparison | null }) {
+  const [limit, setLimit] = useState(10);
+  const [pendingLimit, setPendingLimit] = useState(10);
+  return (
+    <>
           <section className="card">
-            <div className={`verdict ${VERDICT[v.verdict].cls}`} role="status">
+            <div className={`verdict ${VERDICT[v.verdict].cls}`}>
               <span className="verdict-icon" aria-hidden>{VERDICT[v.verdict].icon}</span>
               <div>
                 <h2>{VERDICT[v.verdict].text}</h2>
@@ -153,8 +223,6 @@ export function VerifySection({ ticket, onTicket }: { ticket: Ticket | null; onT
             </section>
           )}
 
-          {v.exceptions.length > 0 && <DisputeCard defaultApprover={ticket?.approvedBy ?? ""} />}
-
           <div className="two-col">
             <section className="card">
               <h2>Settled trial orders <span className="muted">{v.rows.length}</span></h2>
@@ -190,8 +258,6 @@ export function VerifySection({ ticket, onTicket }: { ticket: Ticket | null; onT
               {v.pending.length > pendingLimit && <button className="link" onClick={() => setPendingLimit(v.pending.length)}>Show all</button>}
             </section>
           </div>
-        </>
-      )}
     </>
   );
 }

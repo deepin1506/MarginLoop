@@ -1,6 +1,9 @@
 import { inr } from "../format";
 import type { Drafter, DraftResult, EvidencePack, TicketDraft } from "./types";
 
+/** The names sellers use, where the calculation's own label is harder. */
+const PLAIN: Record<string, string> = { "Forward shipping": "delivery cost", Packaging: "packing cost", "Cost of goods": "product cost", "List price value": "listed price" };
+
 /**
  * Deterministic stand-in for Gemini. Used by automated checks and as the offline drafter when
  * no GEMINI_API_KEY is set. `mutate` lets tests inject bad drafts to exercise the guardrails.
@@ -25,19 +28,19 @@ export class FakeDrafter implements Drafter {
     const ship = fig("projected_shipping_savings_per_order");
     const target = fig("target_min_savings_per_order");
     const eligible = fig("eligible_orders");
-    const top = e.drivers.slice(0, 2).map((d) => d.label.toLowerCase());
+    const top = e.drivers.slice(0, 2).map((d) => PLAIN[d.label] ?? d.label.toLowerCase());
     const change = ppoCur.value < ppoBase.value ? "fell" : "went";
     const moreOrders = e.periods.current.settledOrders > e.periods.baseline.settledOrders;
-    const drags = top.length ? ` The biggest drag${top.length > 1 ? "s were" : " was"} ${top.join(" and ")}.` : "";
+    const drags = top.length ? ` The biggest reason${top.length > 1 ? "s were" : " was"} ${top.join(" and ")}.` : "";
 
     const draft: TicketDraft = {
-      title: `Trial ${e.forecast.toBox} box for single-unit ${e.sku.sku} orders`,
-      problem: `Profit per order ${change} from ${inr(ppoBase.value)} in ${e.periods.baseline.label} to ${inr(ppoCur.value)} in ${e.periods.current.label}${change === "fell" && moreOrders ? ", even though orders went up" : ""}.${drags} The ${e.forecast.fromBox} box can push a parcel into a higher shipping slab.`,
-      proposal: `For two weeks, ship every second single-unit order in the ${e.forecast.toBox} box with a molded pulp insert. Keep the others, and all multi-unit orders, in ${e.forecast.fromBox}. Then compare the two groups over the same dates. The forecast replays ${eligible.value} eligible orders.`,
-      expected_impact: `The forecast projects ${inr(save.value)} saved per order, of which ${inr(ship.value)} is shipping. The trial succeeds at ${inr(target.value)} or more per settled order.`,
+      title: `Try the smaller ${e.forecast.toBox} box for single orders of ${e.sku.title}`,
+      problem: `Profit per order ${change} from ${inr(ppoBase.value)} in ${e.periods.baseline.label} to ${inr(ppoCur.value)} in ${e.periods.current.label}${change === "fell" && moreOrders ? ", even though orders went up" : ""}.${drags} Your present box (${e.forecast.fromBox}) can also make a parcel count as heavier, so its delivery costs more.`,
+      proposal: `For two weeks, send every second single-unit order (one piece in the parcel) in the smaller box (${e.forecast.toBox}), with a moulded pulp insert to protect the item. Send all other orders in your present box (${e.forecast.fromBox}). Then compare the two groups over the same dates. The forecast is based on ${eligible.value} orders you already sent.`,
+      expected_impact: `The forecast shows about ${inr(save.value)} saved on each order, and ${inr(ship.value)} of that is delivery. The test is a success if it saves ${inr(target.value)} or more on each order you've been paid for.`,
       risks: [
-        "The marketplace may re-weigh parcels and bill a higher slab.",
-        "The insert must hold up on long-haul routes, or damage returns could rise.",
+        "The marketplace may weigh the parcel again and charge more for delivery.",
+        "The insert must protect the item on long routes, or more items could come back damaged.",
       ],
       cited_order_ids: e.sourceOrders.slice(0, 5).map((o) => o.orderId),
       figures_used: [ppoBase, ppoCur, save, ship, target, eligible].map((f) => ({ key: f.key, value: f.value })),
