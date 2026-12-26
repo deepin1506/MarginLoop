@@ -424,7 +424,7 @@ What's done and what remains:
 - [ ] To let other agents call `/mcp` there, store a key as the `mcp-api-key` secret, then add `MCP_API_KEY=mcp-api-key:latest` to `--set-secrets` and the service's hostname as `MCP_ALLOWED_HOSTS`. Until then it answers `403`.
 - [x] Connect the deployed app to TriageAgent. Both have been live with the connection since 26 December 2026.
 - [x] Run one whole dispute between the live apps. On 26 December 2026 the seller asked, approved and got ticket `INC0010001`. TriageAgent took about 3 seconds to write it. Waking it from sleep took about 38 seconds.
-- [ ] Connect the deployed app to Drilldown. Tested between the two real apps on one computer on 26 December 2026, with a stand-in for Gemini.
+- [x] Connect the deployed app to Drilldown. Both have been live with the connection since 26 December 2026, and the first answers arrived that day.
 - [ ] Uploads live in one server's memory, so they're forgotten when the app sleeps or restarts. Keep `--max-instances 1`, or they'll vanish between requests.
 - [ ] Verify an uploaded trial against a later sheet. Today only the demo seller has one.
 - [ ] The "internal ticket" is a Firestore document. Connect it to a real tracker if one is needed.
