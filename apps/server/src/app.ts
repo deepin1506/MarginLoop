@@ -219,7 +219,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerMcp(app, engine, deps.mcp);
 
   if (deps.webDist && existsSync(deps.webDist)) {
-    await app.register(fastifyStatic, { root: deps.webDist, wildcard: false });
+    // Looks files up as they are asked for, so a rebuild doesn't leave a running server with a blank page.
+    await app.register(fastifyStatic, { root: deps.webDist });
     app.setNotFoundHandler((req, reply) => {
       if (/^\/(api|assets)\//.test(req.url)) return reply.status(404).send({ error: "Not found" });
       return reply.sendFile("index.html");
