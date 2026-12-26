@@ -35,7 +35,7 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 152 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools) |
+| `npm test` | 286 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
@@ -143,6 +143,16 @@ sheet → code reads it → Gemini suggests which column is which → seller con
 - **Uploads stay separate and aren't saved.** Each gets a random ID and its own in-memory data and tickets. The server keeps the latest 20 and loses them on restart.
 
 Limits: one product at a time, one row per order, and no GST, TCS or TDS yet, so many real settlement sheets will be refused. The forecast uses sample boxes and sample shipping rates, and warns when they don't match the seller's fees. Verify works only for the demo seller. The MCP tools also stay on the demo data.
+
+## Languages
+
+The whole app works in English and Hindi. A seller can switch at any time, even in the middle of a plan.
+
+- **The app's own sentences are translated in advance**, in [`lang/hi.ts`](apps/web/src/lang/hi.ts). They appear at once, cost nothing and work without internet. A check reads the app's source and fails if a screen gains a sentence with no Hindi, or if a translation loses a value or changes a number.
+- **Text an AI wrote is translated by Gemini** ([`translate.ts`](apps/server/src/translate.ts)). The app shows a translation only if every sentence has exactly the same numbers and codes as the English, and promises nothing. If one sentence fails twice, the seller sees the English, never a mix.
+- **What gets saved doesn't change.** The seller approves the exact English draft, and the screen says so, with a button to read it.
+
+The Hindi was written by an AI. A Hindi speaker should read it before real sellers use it.
 
 ## Agents that work together
 
@@ -274,7 +284,7 @@ The receipt is a fingerprint, **not a signature**. The proof is that MarginLoop 
    | Setting | Default | What it does |
    |---|---|---|
    | `GEMINI_MODEL` | `gemini-helium` | Tried first for tickets |
-   | `GEMINI_BACKUP_MODEL` | `gemini-4-hydrogen` | Tried first for matching columns, and next for tickets. Empty turns it off |
+   | `GEMINI_BACKUP_MODEL` | `gemini-4-hydrogen` | Tried first for matching columns and translating, and next for tickets. Empty turns it off |
    | `GEMINI_THINKING` | `low` | Gemini 4 thinks at `high` by default, which is slow. Code checks every figure, so `low` is enough |
    | `GEMINI_CRITIC_MODEL` | `gemini-decision-2` | Reads the wording of each draft Gemini writes. Empty turns the second check off |
 3. **Refine the prompt in AI Studio.** Paste [`prompts/ticket-draft.system.md`](prompts/ticket-draft.system.md) as the system instruction. Paste the JSON schema from [`drafter/types.ts`](apps/server/src/drafter/types.ts) (`TICKET_DRAFT_JSON_SCHEMA`) as structured output. Use the evidence JSON from any proposal (`GET /api/proposals/:id` → `evidence`) as the user turn. Iterate, then paste the improved instruction back into the `.md` file. The server loads it at startup.
@@ -329,6 +339,7 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | POST | `/api/dispute/decision` | `{ approved, proposalHash, approvedBy }` → files that exact proposal, or drops it |
 | GET | `/api/explain?waitMs=` | The questions for Drilldown and where each one stands. Waits up to `waitMs` while it works |
 | POST | `/api/explain` | `{ question, again }` → `202`. `again` asks for a new answer when there already is one |
+| POST | `/api/translations` | `{ lang, kind, id }` → an AI-written plan, ticket, answer or dispute in that language. It takes no free text |
 | GET | `/api/agents` | The AI helpers and connected agents, with their last jobs |
 | POST | `/api/agents/check` | Reads each agent's card and tries its key |
 | POST | `/mcp` | The MCP tools above, for other agents. Needs the key when `MCP_API_KEY` is set |
@@ -338,7 +349,7 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 ```
 packages/core/        Pure TypeScript calculations (no I/O): profit, contribution, forecast, verify, CSV validation
 apps/server/          Fastify API, MCP server, Gemini drafter, guardrails, second AI check, workflow, A2A client, memory/file/Firestore stores
-apps/web/             React + Vite UI. A simple screen per step with the details behind it, and layouts for phone, tablet and laptop (App.tsx, ui.tsx, styles.css). Plain words and their meanings are in words.ts
+apps/web/             React + Vite UI. A simple screen per step with the details behind it, and layouts for phone, tablet and laptop (App.tsx, ui.tsx, styles.css). Plain words and their meanings are in words.ts, and translations in lang/
 fixtures/             Synthetic orders, settlements, boxes, rate table, manifest.json
 scripts/              Fixture generator, Gemini checks and timings
 evals/                Drafts with a known answer, to measure the second AI check

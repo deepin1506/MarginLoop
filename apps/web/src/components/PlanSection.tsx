@@ -5,9 +5,10 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, messageOf, savedDraft } from "../api";
 import { fixState } from "../fix";
-import { inr } from "../format";
-import { t } from "../i18n";
+import { dateTime, inr } from "../format";
+import { t, tr } from "../i18n";
 import { waitForDraft } from "../gemini-draft";
+import { InMyLanguage, say, type AiText } from "./language";
 import { BusyButton, RowBones, Spinner } from "./loading";
 import { useToast } from "./toast";
 import { ForecastDetails } from "./ForecastDetails";
@@ -112,7 +113,7 @@ export function PlanSection({ active, forecast: f, isUpload, health, ticket, onT
         if (stop.signal.aborted) return;
         if (e instanceof ApiError && e.passing) {
           prepared.current = true; // the saved plan still exists, so don't replace it
-          setProblem({ text: `${t("Your plan didn't load.")} ${e.message}`, retry: () => void restore() });
+          setProblem({ text: `Your plan didn't load. ${e.message}`, retry: () => void restore() });
         } else savedDraft.set(null); // it's gone, so start fresh
       } finally {
         if (!stop.signal.aborted) setRestoring(false);
@@ -137,7 +138,7 @@ export function PlanSection({ active, forecast: f, isUpload, health, ticket, onT
     } catch (e) {
       // A message at the bottom, because the buttons can be far from the top of a long draft.
       const again = e instanceof ApiError && e.passing;
-      toast.show({ id: "ticket", tone: "bad", text: `${messageOf(e)}${again ? hint : ""}`, action: again ? { label: "Try again", run: () => void run(label, fn, hint) } : undefined });
+      toast.show({ id: "ticket", tone: "bad", text: `${tr(messageOf(e))}${again ? hint : ""}`, action: again ? { label: t("Try again"), run: () => void run(label, fn, hint) } : undefined });
     } finally {
       deciding.current = false;
       setBusy(null);
@@ -194,7 +195,7 @@ export function PlanSection({ active, forecast: f, isUpload, health, ticket, onT
       savedDraft.set(null);
     });
 
-  const drafterLabel = (d: { kind: string; model: string }) => (d.kind === "gemini" ? `Gemini · ${d.model}` : "Fixed wording, no AI");
+  const drafterLabel = (d: { kind: string; model: string }) => (d.kind === "gemini" ? `Gemini · ${d.model}` : t("Fixed wording, no AI"));
 
   const saving = inr(f.savingsPerOrder.total);
   const box = { l: f.toBox.lengthCm, w: f.toBox.widthCm, h: f.toBox.heightCm };
@@ -210,21 +211,21 @@ export function PlanSection({ active, forecast: f, isUpload, health, ticket, onT
     <>
       <Progress at={ticket || proposal?.status === "approved" ? 4 : waitingForYes ? 3 : 2} done={ticket ? 3 : 2} steps={isUpload ? 3 : 4} />
       <PageHead title={worthTrying ? t("Use a smaller box and save about {saving} an order", { saving }) : fix === "too_few" ? t("Too few orders to test a smaller box") : t("A smaller box wouldn't save enough")}>
-        {!worthTrying ? t("So there is no plan for these orders. Nothing changes in your shop.") : <>{t("This is for")} <Term id="single_order">{t("single orders")}</Term>. {t("The new box is {l} × {w} × {h} cm.", box)}</>}
+        {!worthTrying ? t("So there is no plan for these orders. Nothing changes in your shop.") : <>{say("This is for {single}.", { single: <Term id="single_order">{t("single orders")}</Term> })} {t("The new box is {l} × {w} × {h} cm.", box)}</>}
       </PageHead>
 
       {ticket && (
         <section className="ticket-card" aria-label={t("Your saved plan")}>
           <b>✓ {t("You said yes to this plan")}</b>
           <span className="muted">
-            <Term id="ticket">{t("Ticket")}</Term> <span className="ticket-id">{ticket.ticketId}</span> · {ticket.approvedBy} · {new Date(ticket.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
+            <Term id="ticket">{t("Ticket")}</Term> <span className="ticket-id">{ticket.ticketId}</span> · {ticket.approvedBy} · {dateTime(ticket.createdAt)}
           </span>
         </section>
       )}
 
       {problem && (
         <div className="badge bad" role="alert">
-          {problem.text} {problem.retry && <button className="link" onClick={problem.retry}>{t("Try again")}</button>}
+          {tr(problem.text)} {problem.retry && <button className="link" onClick={problem.retry}>{t("Try again")}</button>}
         </div>
       )}
       {worthTrying && !shown && !problem && proposal?.status !== "needs_revision" && (
@@ -236,7 +237,7 @@ export function PlanSection({ active, forecast: f, isUpload, health, ticket, onT
       {proposal?.status === "needs_revision" && (
         <div className="badge bad">
           <b>{t("This plan didn't pass our checks, so you can't say yes to it.")}</b>
-          <ul>{proposal.issues.map((i) => <li key={i}>{i}</li>)}</ul>
+          <ul>{proposal.issues.map((i) => <li key={i}>{tr(i)}</li>)}</ul>
         </div>
       )}
       {proposal?.status === "rejected" && <p className="badge info" role="status">{t("You said no. Nothing was saved, and nothing changes in your shop.")}</p>}
@@ -244,7 +245,7 @@ export function PlanSection({ active, forecast: f, isUpload, health, ticket, onT
       {shown && (ticket || proposal?.status !== "rejected") && (
         <section className="card review">
           <h2>{ticket && !waitingForYes ? t("The plan you said yes to") : t("Your plan")}</h2>
-          {proposal?.notice && <p className="badge warn">{proposal.notice}</p>}
+          {proposal?.notice && <p className="badge warn">{tr(proposal.notice)}</p>}
 
           {gemini?.state === "writing" && <GeminiWriting startedAt={gemini.startedAt} reconnecting={gemini.reconnecting} />}
           {gemini?.state === "ready" && (
@@ -264,11 +265,11 @@ export function PlanSection({ active, forecast: f, isUpload, health, ticket, onT
           )}
           {gemini?.state === "failed" && proposal && (
             <div className="badge warn" role="status">
-              {gemini.why} <button className="link" onClick={() => void askGemini(proposal.proposalId)} disabled={!!busy}>{t("Ask Gemini again")}</button>
+              {tr(gemini.why)} <button className="link" onClick={() => void askGemini(proposal.proposalId)} disabled={!!busy}>{t("Ask Gemini again")}</button>
             </div>
           )}
 
-          <PlanText draft={shown} />
+          <PlanText draft={shown} of={shown === ticket?.draft ? { kind: "ticket", id: ticket.ticketId } : proposal && { kind: "proposal", id: proposal.proposalId }} saved={shown === ticket?.draft} />
           {proposal && (waitingForYes || proposal.proposalId === ticket?.proposalId) && <Checked proposal={proposal} />}
           {waitingForYes && !ticket && (
             <label className="your-name">
@@ -326,19 +327,27 @@ export function PlanSection({ active, forecast: f, isUpload, health, ticket, onT
 }
 
 /** The exact text that gets saved. Nothing is left out or reworded here, because the seller's yes is for these words. */
-function PlanText({ draft }: { draft: TicketDraft }) {
+function PlanText({ draft, of, saved }: { draft: TicketDraft; of: AiText | null; saved: boolean }) {
+  const texts = [draft.title, draft.problem, draft.proposal, draft.expected_impact, ...draft.risks];
   return (
-    <article className="draft">
-      <h3 className="draft-title">{draft.title}</h3>
-      <h3>{t("The problem")}</h3>
-      <p>{draft.problem}</p>
-      <h3>{t("What you will do")}</h3>
-      <p>{draft.proposal}</p>
-      <h3>{t("What you could gain")}</h3>
-      <p>{draft.expected_impact}</p>
-      <h3>{t("Be careful about")}</h3>
-      <ul>{draft.risks.map((r) => <li key={r}>{r}</li>)}</ul>
-    </article>
+    <InMyLanguage of={of} texts={texts} note={saved ? t("The saved plan is in English. This says the same thing.") : t("The plan is saved in English. This says the same thing.")}>
+      {(english) => {
+        const own = english ? (text: string) => text : (text: string) => tr(text);
+        return (
+          <article className="draft">
+            <h3 className="draft-title">{own(draft.title)}</h3>
+            <h3>{t("The problem")}</h3>
+            <p>{own(draft.problem)}</p>
+            <h3>{t("What you will do")}</h3>
+            <p>{own(draft.proposal)}</p>
+            <h3>{t("What you could gain")}</h3>
+            <p>{own(draft.expected_impact)}</p>
+            <h3>{t("Be careful about")}</h3>
+            <ul>{draft.risks.map((r) => <li key={r}>{own(r)}</li>)}</ul>
+          </article>
+        );
+      }}
+    </InMyLanguage>
   );
 }
 
@@ -352,7 +361,7 @@ function Checked({ proposal }: { proposal: Proposal }) {
     return (
       <div className="badge warn">
         <b>{t("Read this part closely.")}</b>
-        <ul>{doubts.map((x) => <li key={x.key}>{x.text}</li>)}</ul>
+        <ul>{doubts.map((x) => <li key={x.key}>{tr(x.text)}</li>)}</ul>
       </div>
     );
   }
@@ -366,46 +375,52 @@ function Proof({ proposal, drafter }: { proposal: Proposal; drafter: string }) {
   const s = proposal.forecastSummary;
   return (
     <section className="card">
-      <h2>The proof behind the plan</h2>
+      <h2>{t("The proof behind the plan")}</h2>
       <p className="muted small">
-        {proposal.proposalId} · {drafter} · {proposal.attempts} attempt{proposal.attempts > 1 ? "s" : ""} · draft <span className="mono">{proposal.draftHash ?? "–"}</span>
+        {proposal.proposalId} · {drafter} · {t("tries: {n}", { n: proposal.attempts })} · {t("draft code")} <span className="mono">{proposal.draftHash ?? "–"}</span>
       </p>
       <div className="proof">
         <div>
-          <h3>Success target (set by the system)</h3>
-          <p className="target">{proposal.target.description}</p>
+          <h3>{t("Success target (set by the system)")}</h3>
+          <p className="target">{tr(proposal.target.description)}</p>
           {proposal.evidence.trialDesign && (
             <>
-              <h3>How the trial runs (set by the system)</h3>
-              <p>{proposal.evidence.trialDesign}</p>
+              <h3>{t("How the trial runs (set by the system)")}</h3>
+              <p>{tr(proposal.evidence.trialDesign)}</p>
             </>
           )}
-          <h3>Forecast</h3>
+          <h3>{t("Forecast")}</h3>
           <p>
-            {s.fromBox} → {s.toBox}: {inr(s.savingsPerOrder.total)} per order on {s.eligibleOrders} eligible orders (shipping {inr(s.savingsPerOrder.shipping)}, packaging{" "}
-            {inr(s.savingsPerOrder.packaging)}, returns {inr(s.savingsPerOrder.returns)}).
+            {s.fromBox} → {s.toBox}:{" "}
+            {t("{total} per order on {n} eligible orders (shipping {shipping}, packaging {packaging}, returns {returns}).", {
+              total: inr(s.savingsPerOrder.total),
+              n: s.eligibleOrders,
+              shipping: inr(s.savingsPerOrder.shipping),
+              packaging: inr(s.savingsPerOrder.packaging),
+              returns: inr(s.savingsPerOrder.returns),
+            })}
           </p>
           <WordingResult proposal={proposal} />
         </div>
         <div>
-          <h3>Figures quoted ✓ match computed values</h3>
+          <h3>{t("Figures quoted ✓ match computed values")}</h3>
           <table className="data compact">
             <tbody>
               {proposal.draft!.figures_used.map((x) => {
                 const a = figures.get(x.key);
                 return (
                   <tr key={x.key}>
-                    <td>{a?.label ?? x.key}</td>
+                    <td>{a ? tr(a.label) : x.key}</td>
                     <td className="num">{a ? fmtFigure(a) : x.value}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          <h3>Cited source orders ✓ from the evidence</h3>
+          <h3>{t("Cited source orders ✓ from the evidence")}</h3>
           <ul className="order-cites">
             {proposal.draft!.cited_order_ids.map((id) => (
-              <li key={id}><span className="mono">{id}</span> <span className="muted small">{why.get(id)}</span></li>
+              <li key={id}><span className="mono">{id}</span> <span className="muted small">{tr(why.get(id) ?? "")}</span></li>
             ))}
           </ul>
         </div>
@@ -420,29 +435,29 @@ function WordingResult({ proposal }: { proposal: Proposal }) {
   if (check?.state !== "checked") {
     return (
       <>
-        <h3>Second AI check: wording</h3>
+        <h3>{t("Second AI check: wording")}</h3>
         <p className="muted small">
           {check
-            ? `This check didn't run, so read the wording closely. ${check.why}`
+            ? `${t("This check didn't run, so read the wording closely.")} ${tr(check.why)}`
             : proposal.drafter.kind === "gemini"
-              ? "This check is turned off, so read the wording closely."
-              : "Not needed here. This draft is a fixed template, not written by AI."}
+              ? t("This check is turned off, so read the wording closely.")
+              : t("Not needed here. This draft is a fixed template, not written by AI.")}
         </p>
       </>
     );
   }
   return (
     <>
-      <h3>Second AI check: wording</h3>
+      <h3>{t("Second AI check: wording")}</h3>
       <ul className="wording-check">
         {check.findings.map((f) => (
           <li key={f.key} className={f.verdict === "ok" ? "ok" : "look"}>
-            {f.verdict === "ok" ? f.text : <><b>Read this part closely.</b> Possible problem: {f.text}</>}
+            {f.verdict === "ok" ? tr(f.text) : <><b>{t("Read this part closely.")}</b> {tr(f.text)}</>}
           </li>
         ))}
       </ul>
       <p className="muted small">
-        Checked by {check.model}. It can make mistakes, so the decision is still yours.
+        {t("Checked by {model}. It can make mistakes, so the decision is still yours.", { model: check.model })}
       </p>
     </>
   );
@@ -462,11 +477,11 @@ function GeminiWriting({ startedAt, reconnecting }: { startedAt: number; reconne
       <Spinner />
       <p role="status">
         {reconnecting
-          ? "The connection dropped. Gemini's version is still on its way, and we're reconnecting."
+          ? t("The connection dropped. Gemini's version is still on its way, and we're reconnecting.")
           : slow
-            ? "Gemini is busy, so its version is taking longer than usual. It can take up to 3 minutes."
-            : "Gemini is writing its own version. This can take a minute or two."}{" "}
-        You can say yes to this one now, or wait.
+            ? t("Gemini is busy, so its version is taking longer than usual. It can take up to 3 minutes.")
+            : t("Gemini is writing its own version. This can take a minute or two.")}{" "}
+        {t("You can say yes to this one now, or wait.")}
       </p>
       <span className="clock" aria-hidden>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span>
     </div>

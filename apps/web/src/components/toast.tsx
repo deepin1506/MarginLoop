@@ -1,5 +1,6 @@
 // Short messages at the bottom of the screen, for things that finish or fail while the seller is doing something else.
 
+import { t } from "../i18n";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 export interface ToastOptions {
@@ -36,8 +37,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   // Losing the connection matters on every screen, so it's handled here once.
   useEffect(() => {
-    const lost = () => show({ id: "connection", tone: "warn", stay: true, text: "You're offline. What's on screen stays here." });
-    const back = () => show({ id: "connection", tone: "ok", text: "You're back online." });
+    const lost = () => show({ id: "connection", tone: "warn", stay: true, text: t("You're offline. What's on screen stays here.") });
+    const back = () => show({ id: "connection", tone: "ok", text: t("You're back online.") });
     if (!navigator.onLine) lost();
     window.addEventListener("offline", lost);
     window.addEventListener("online", back);
@@ -50,7 +51,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext value={toaster}>
       {children}
-      <div className="toasts" role="region" aria-label="Messages" aria-live="polite">
+      <div className="toasts" role="region" aria-label={t("Messages")} aria-live="polite">
         {toasts.map((t) => <ToastCard key={t.id} toast={t} onClose={() => dismiss(t.id)} />)}
       </div>
     </ToastContext>
@@ -85,7 +86,7 @@ function ToastCard({ toast, onClose }: { toast: Toast; onClose: () => void }) {
           {action.label}
         </button>
       )}
-      <button className="toast-close" aria-label="Dismiss" onClick={onClose}>✕</button>
+      <button className="toast-close" aria-label={t("Close")} onClick={onClose}>✕</button>
     </div>
   );
 }

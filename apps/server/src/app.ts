@@ -9,10 +9,11 @@ import { Roster } from "./agents/roster";
 import { registerAuth, type AuthOptions } from "./auth";
 import type { Critic } from "./critic/critic";
 import { DraftJobs, MAX_WAIT_MS } from "./draft-jobs";
-import type { Drafter } from "./drafter/types";
+import type { Drafter, TicketDraft } from "./drafter/types";
 import type { Engine } from "./engine";
 import { registerMcp, type McpHttpOptions } from "./mcp/http";
 import type { Store } from "./store/types";
+import { isTranslationLang, Translations, type TranslateSentences } from "./translate";
 import { NameMapper, type SheetMapper } from "./upload/mapper";
 import { registerUploads } from "./upload/routes";
 import { Uploads, type Dataset } from "./upload/uploads";
@@ -30,6 +31,7 @@ export interface AppDeps {
   mapper?: SheetMapper; // suggests columns for uploaded sheets. By name when unset
   triageAgent?: A2AAgent; // prepares disputes, over A2A. Not connected when unset
   drilldown?: A2AAgent; // explains why a figure moved, over A2A. Not connected when unset
+  translate?: TranslateSentences; // puts AI-written text into the seller's language. It stays in English when unset
   disputes?: Pick<DisputeOptions, "pollMs" | "giveUpMs">; // shorter waits for other agents, for tests
   logger?: boolean;
   now?: () => Date;
@@ -47,6 +49,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const disputes = new Disputes(engine, deps.store, deps.triageAgent, { ...deps.disputes, now: deps.now, onError: (err) => app.log.error(err) });
   const explanations = new Explanations(engine, deps.store, deps.drilldown, { ...deps.disputes, now: deps.now, onError: (err) => app.log.error(err) });
   const roster = new Roster({ triageagent: deps.triageAgent, drilldown: deps.drilldown }, deps.critic, deps.now);
+  const translations = new Translations(deps.translate, (err) => app.log.error(err));
   const draft = async (d: Dataset, opts?: { offline?: boolean }) => {
     const p = await d.workflow.createProposal(opts);
     roster.drafted(p);
@@ -173,6 +176,29 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<{ Body: { question?: unknown; again?: unknown } | null }>("/api/explain", async (req, reply) => {
     demoOnly(req, "Drilldown works");
     return reply.status(202).send(await explanations.ask(req.body?.question, req.body?.again === true));
+  });
+
+  // 7. Text an AI wrote, in the seller's language. Named by where it is, so this can't be used to translate anything else.
+  const aiTexts = async (req: FastifyRequest, kind: unknown, id: string): Promise<string[]> => {
+    const ofDraft = (d: TicketDraft | null) => (d ? [d.title, d.problem, d.proposal, d.expected_impact, ...d.risks] : []);
+    if (kind === "proposal") return ofDraft((await dataset(req).workflow.getProposal(id)).draft);
+    if (kind === "ticket") return ofDraft((await dataset(req).workflow.getTicket(id)).draft);
+    if (kind === "explanation") {
+      demoOnly(req, "Drilldown works");
+      const answer = (await explanations.view()).questions.find((q) => q.id === id)?.explanation?.result?.answer;
+      return answer ? [answer] : [];
+    }
+    if (kind === "dispute") {
+      demoOnly(req);
+      const p = (await disputes.current())?.proposal;
+      return p ? [p.ticket.short_description, p.ticket.description, p.why_this_team] : [];
+    }
+    throw new HttpError(400, "There is no such text to translate.");
+  };
+  app.post<{ Body: { lang?: unknown; kind?: unknown; id?: unknown } | null }>("/api/translations", async (req) => {
+    const { lang, kind, id } = req.body ?? {};
+    if (!isTranslationLang(lang)) throw new HttpError(400, "MarginLoop doesn't have that language yet.");
+    return { items: await translations.translate((await aiTexts(req, kind, String(id ?? ""))).filter((x) => x.trim()), lang) };
   });
 
   // Who works with MarginLoop. The check wakes the other agents, so it's separate from the quick answer.

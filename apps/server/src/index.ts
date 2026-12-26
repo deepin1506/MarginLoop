@@ -13,6 +13,7 @@ import { TICKET_MAX_TRIES, TICKET_PER_TRY_MS, type TryLog } from "./llm/retry";
 import { createFirestoreStore } from "./store/firestore";
 import { MemoryStore } from "./store/memory";
 import type { Store } from "./store/types";
+import { geminiSentences, type TranslateSentences } from "./translate";
 import { GeminiMapper, NameMapper, type SheetMapper } from "./upload/mapper";
 
 async function makeStore(cfg: Config): Promise<Store> {
@@ -33,9 +34,18 @@ const geminiOptions = (cfg: Config): GeminiOptions => ({ backupModel: cfg.gemini
 function makeMapper(cfg: Config): SheetMapper {
   const key = geminiKey(cfg);
   if (!key) return new NameMapper();
-  // The other way round from tickets: the backup model was the quick one for columns, and the seller is waiting.
+  return new GeminiMapper(quickGemini(cfg, key), loadPrompt(cfg.promptsDir, "sheet-mapping.system.md"));
+}
+
+/** The other way round from tickets: the backup model was the quick one for columns, and the seller is waiting. */
+function quickGemini(cfg: Config, key: string): GeminiJson {
   const [first, second] = cfg.geminiBackupModel ? [cfg.geminiBackupModel, cfg.geminiModel] : [cfg.geminiModel];
-  return new GeminiMapper(new GeminiJson(key, first, { ...geminiOptions(cfg), backupModel: second }), loadPrompt(cfg.promptsDir, "sheet-mapping.system.md"));
+  return new GeminiJson(key, first, { ...geminiOptions(cfg), backupModel: second });
+}
+
+function makeTranslate(cfg: Config): TranslateSentences | undefined {
+  const key = geminiKey(cfg);
+  return key ? geminiSentences(quickGemini(cfg, key), loadPrompt(cfg.promptsDir, "translate.system.md")) : undefined;
 }
 
 function makeDrafter(cfg: Config): Drafter {
@@ -58,6 +68,7 @@ const app = await buildApp({
   drafter: makeDrafter(cfg),
   critic: makeCritic(cfg),
   mapper: makeMapper(cfg),
+  translate: makeTranslate(cfg),
   triageAgent: cfg.triageAgent && new A2AAgent({ name: "TriageAgent", ...cfg.triageAgent }),
   // Its host needs about a minute to wake it up, so it gets a little longer than the others.
   drilldown: cfg.drilldown && new A2AAgent({ name: "Drilldown", ...cfg.drilldown, wakeMs: 110_000 }),

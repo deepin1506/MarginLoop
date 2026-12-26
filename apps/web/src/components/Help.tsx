@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../i18n";
 import { WORDS, type WordId } from "../words";
+import { LanguageButtons } from "./language";
 import { Icon, type IconName, type PageId } from "./ui";
 
 const TOUR_KEY = "marginloop.tour";
@@ -129,7 +130,7 @@ function Tour({ onClose }: { onClose: () => void }) {
   const card = TOUR[at]!;
   const last = at === TOUR.length - 1;
   return (
-    <Sheet title={t(card.title)} onClose={onClose} className="tour" top={<span className="tour-icon"><Icon name={card.icon} /></span>}>
+    <Sheet title={t(card.title)} onClose={onClose} className="tour" top={<>{at === 0 && <LanguageButtons />}<span className="tour-icon"><Icon name={card.icon} /></span></>}>
       <p role="status">{t(card.text)}</p>
       <p className="muted small">{t("{n} of {total}", { n: at + 1, total: TOUR.length })}</p>
       <div className="sheet-buttons">

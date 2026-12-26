@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, messageOf } from "../api";
-import { count, inr, inrSigned, pct } from "../format";
-import { t } from "../i18n";
+import { count, inr, inrSigned, longDate, pct } from "../format";
+import { t, tr } from "../i18n";
 import type { GroupComparison, Ticket, TrialVerification } from "../types";
 import { DisputeCard } from "./DisputeCard";
 import { Term } from "./Help";
@@ -19,8 +19,6 @@ const ROWS = [
   { k: "packaging", label: "Packaging" },
   { k: "returns", label: "Returns" },
 ] as const;
-
-const longDate = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
 
 interface Answer {
   tone: "ok" | "warn" | "bad";
@@ -88,7 +86,7 @@ export function VerifySection({ active, ticket, onTicket }: { active: boolean; t
         <Progress at={4} done={3} />
         <PageHead title={t("Did the smaller box help?")} />
         {error ? (
-          <p className="badge bad" role="alert">{error} <button className="link" onClick={() => void verify()}>{t("Try again")}</button></p>
+          <p className="badge bad" role="alert">{tr(error)} <button className="link" onClick={() => void verify()}>{t("Try again")}</button></p>
         ) : (
           <section className="card">
             <p className="muted waiting" role="status"><Spinner /> {t("Checking your payments…")}</p>
@@ -138,7 +136,7 @@ export function VerifySection({ active, ticket, onTicket }: { active: boolean; t
         </ul>
       </section>
 
-      {error && <p className="badge bad" role="alert">{error}</p>}
+      {error && <p className="badge bad" role="alert">{tr(error)}</p>}
       {v.exceptions.length > 0 && <DisputeCard defaultApprover={ticket.approvedBy} />}
 
       <More open={more} onOpen={setMore} hint={t("The fair comparison, the limits of this result and every order")}>
@@ -158,64 +156,64 @@ function VerifyDetails({ v, groups }: { v: TrialVerification; groups: GroupCompa
             <div className={`verdict ${VERDICT[v.verdict].cls}`}>
               <span className="verdict-icon" aria-hidden>{VERDICT[v.verdict].icon}</span>
               <div>
-                <h2>{VERDICT[v.verdict].text}</h2>
-                <p>{v.verdictReason}</p>
+                <h2>{t(VERDICT[v.verdict].text)}</h2>
+                <p>{tr(v.verdictReason)}</p>
                 <p className="small">
-                  Shipping + packaging alone: {inr(v.savingsExcludingReturns)} per order ({v.metExcludingReturns ? "meets" : "misses"} the target on its own) ·
-                  realised {pct(v.realizationRate)} of projection
+                  {t(v.metExcludingReturns ? "Shipping and packaging alone: {amount} per order. That meets the target on its own." : "Shipping and packaging alone: {amount} per order. That misses the target on its own.", { amount: inr(v.savingsExcludingReturns) })}{" "}
+                  {t("The saving is {percent} of the forecast.", { percent: pct(v.realizationRate) })}
                 </p>
               </div>
             </div>
             <div className="stats">
-              <Stat lead label="Observed saving per order" value={inr(v.observedSavings.total)} sub={`forecast was ${inr(v.projectedSavings.total)}`} />
-              <Stat label="Settled (compared)" value={count(v.settledOrders)} sub={`of ${count(v.trialOrders)} trial orders`} />
-              <Stat label="Pending (excluded)" value={count(v.pending.length)} sub={`as of ${v.settlementAsOf}`} />
-              <Stat label="Not in trial" value={count(v.notInTrial.length)} sub="multi-unit, old box" />
+              <Stat lead label={t("Observed saving per order")} value={inr(v.observedSavings.total)} sub={t("forecast was {amount}", { amount: inr(v.projectedSavings.total) })} />
+              <Stat label={t("Settled (compared)")} value={count(v.settledOrders)} sub={t("of {n} trial orders", { n: count(v.trialOrders) })} />
+              <Stat label={t("Pending (excluded)")} value={count(v.pending.length)} sub={t("as of {date}", { date: longDate(v.settlementAsOf) })} />
+              <Stat label={t("Not in trial")} value={count(v.notInTrial.length)} sub={t("multi-unit, old box")} />
             </div>
           </section>
 
           {groups && <GroupsCard c={groups} beforeAfter={v.observedSavings.total} />}
 
           <section className="card">
-            <h2>Forecast against what happened</h2>
+            <h2>{t("Forecast against what happened")}</h2>
             <DataTable
-              label="Projected and observed cost per settled order"
+              label={t("Projected and observed cost per settled order")}
               rows={[...ROWS]}
               rowKey={(r) => r.k}
               columns={[
-                { head: "Per settled order", cell: (r) => r.label },
-                { head: "Old box (same orders)", num: true, cell: ({ k }) => (k === "returns" ? `${inr(v.baselinePerOrder.returns)}*` : inr(v.counterfactualPerOrder[k])) },
-                { head: "Projected", num: true, cell: ({ k }) => inr(v.projectedPerOrder[k]) },
-                { head: "Observed", num: true, cell: ({ k }) => inr(v.observedPerOrder[k]) },
-                { head: "Projected saving", num: true, cell: ({ k }) => inrSigned(v.projectedSavings[k]) },
-                { head: "Observed saving", num: true, cell: ({ k }) => <b>{inrSigned(v.observedSavings[k])}</b> },
+                { head: t("Per settled order"), cell: (r) => t(r.label) },
+                { head: t("Old box (same orders)"), num: true, cell: ({ k }) => (k === "returns" ? `${inr(v.baselinePerOrder.returns)}*` : inr(v.counterfactualPerOrder[k])) },
+                { head: t("Projected"), num: true, cell: ({ k }) => inr(v.projectedPerOrder[k]) },
+                { head: t("Observed"), num: true, cell: ({ k }) => inr(v.observedPerOrder[k]) },
+                { head: t("Projected saving"), num: true, cell: ({ k }) => inrSigned(v.projectedSavings[k]) },
+                { head: t("Observed saving"), num: true, cell: ({ k }) => <b>{inrSigned(v.observedSavings[k])}</b> },
               ]}
               total={[
-                `Total vs target ≥ ${inr(v.target.minSavingsPerOrder, true)}`, null, null, null,
+                t("Total vs target ≥ {amount}", { amount: inr(v.target.minSavingsPerOrder, true) }), null, null, null,
                 inrSigned(v.projectedSavings.total),
                 <b>{inrSigned(v.observedSavings.total)}</b>,
               ]}
             />
             <p className="muted small">
-              Shipping and packaging are compared with the same settled orders priced in the old box, which removes zone-mix effects.
-              *Returns are compared with the pre-trial rate per eligible order, because whether an order gets returned can't be replayed.
+              {t("Shipping and packaging are compared with the same settled orders priced in the old box, which removes zone-mix effects.")}{" "}
+              {t("*Returns are compared with the pre-trial rate per eligible order, because whether an order gets returned can't be replayed.")}
             </p>
           </section>
 
           {(v.cautions.length > 0 || v.exceptions.length > 0) && (
             <section className="card">
-              <h2>Before you trust this result</h2>
+              <h2>{t("Before you trust this result")}</h2>
               {v.cautions.length > 0 && (
                 <ul className="cautions">
-                  {v.cautions.map((c) => <li key={c}>{c}</li>)}
+                  {v.cautions.map((c) => <li key={c}>{tr(c)}</li>)}
                 </ul>
               )}
               {v.exceptions.length > 0 && (
                 <>
-                  <h3>Billed above the projected slab ({v.exceptions.length})</h3>
+                  <h3>{t("Billed above the projected slab")} ({v.exceptions.length})</h3>
                   <ul className="assumptions">
                     {v.exceptions.map((e) => (
-                      <li key={e.orderId}><span className="mono">{e.orderId}</span>: {e.note}</li>
+                      <li key={e.orderId}><span className="mono">{e.orderId}</span>: {tr(e.note)}</li>
                     ))}
                   </ul>
                 </>
@@ -225,37 +223,37 @@ function VerifyDetails({ v, groups }: { v: TrialVerification; groups: GroupCompa
 
           <div className="two-col">
             <section className="card">
-              <h2>Settled trial orders <span className="muted">{v.rows.length}</span></h2>
+              <h2>{t("Settled trial orders")} <span className="muted">{v.rows.length}</span></h2>
               <DataTable
-                label="Settled trial orders"
+                label={t("Settled trial orders")}
                 rows={v.rows.slice(0, limit)}
                 rowKey={(r) => r.orderId}
                 rowClass={(r) => (r.billedAboveProjection ? "flag" : "")}
                 columns={[
-                  { head: "Order", cell: (r) => <span className="mono">{r.orderId}</span> },
-                  { head: "Zone", cell: (r) => r.zone },
-                  { head: "Outcome", cell: (r) => r.status },
-                  { head: "Shipping", num: true, cell: (r) => <>{inr(r.observed.shipping, true)} <span className="muted">vs {inr(r.counterfactual.shipping, true)}</span></> },
-                  { head: "Returns", num: true, cell: (r) => inr(r.observed.returns, true) },
+                  { head: t("Order"), cell: (r) => <span className="mono">{r.orderId}</span> },
+                  { head: t("Zone"), cell: (r) => tr(r.zone) },
+                  { head: t("Outcome"), cell: (r) => tr(r.status) },
+                  { head: t("Shipping"), num: true, cell: (r) => <>{inr(r.observed.shipping, true)} <span className="muted">{t("vs {amount}", { amount: inr(r.counterfactual.shipping, true) })}</span></> },
+                  { head: t("Returns"), num: true, cell: (r) => inr(r.observed.returns, true) },
                 ]}
               />
-              {v.rows.length > limit && <button className="link" onClick={() => setLimit((l) => l + 60)}>Show all</button>}
+              {v.rows.length > limit && <button className="link" onClick={() => setLimit((l) => l + 60)}>{t("Show all")}</button>}
             </section>
             <section className="card">
-              <h2>Still pending <span className="muted">{v.pending.length}</span></h2>
-              <p className="muted small">Not counted in any figure above. Run verification again after these settle.</p>
+              <h2>{t("Still pending")} <span className="muted">{v.pending.length}</span></h2>
+              <p className="muted small">{t("Not counted in any figure above. Look again after these settle.")}</p>
               <DataTable
-                label="Pending trial orders"
+                label={t("Pending trial orders")}
                 rows={v.pending.slice(0, pendingLimit)}
                 rowKey={(p) => p.orderId}
                 columns={[
-                  { head: "Order", cell: (p) => <span className="mono">{p.orderId}</span> },
-                  { head: "Date", cell: (p) => p.orderDate },
-                  { head: "Zone", cell: (p) => p.zone },
-                  { head: "Days", num: true, cell: (p) => p.daysSinceOrder },
+                  { head: t("Order"), cell: (p) => <span className="mono">{p.orderId}</span> },
+                  { head: t("Date"), cell: (p) => p.orderDate },
+                  { head: t("Zone"), cell: (p) => tr(p.zone) },
+                  { head: t("Days"), num: true, cell: (p) => p.daysSinceOrder },
                 ]}
               />
-              {v.pending.length > pendingLimit && <button className="link" onClick={() => setPendingLimit(v.pending.length)}>Show all</button>}
+              {v.pending.length > pendingLimit && <button className="link" onClick={() => setPendingLimit(v.pending.length)}>{t("Show all")}</button>}
             </section>
           </div>
     </>
@@ -277,10 +275,10 @@ function GroupsCard({ c, beforeAfter }: { c: GroupComparison; beforeAfter: numbe
   const at = (x: number) => `${((x - min) / (max - min)) * 100}%`;
   return (
     <section className="card">
-      <h2>Was it the new box, or just December?</h2>
+      <h2>{t("Was it the new box, or just December?")}</h2>
       <p className="muted">
-        During the trial, every second single-mug order stayed in the old box. Both groups shipped on the same dates, so the season can't explain a
-        difference between them. The {inr(beforeAfter)} above is measured differently: its returns part compares December with October.
+        {t("During the trial, every second single-mug order stayed in the old box. Both groups shipped on the same dates, so the season can't explain a difference between them.")}{" "}
+        {t("The {amount} above is measured differently: its returns part compares December with October.", { amount: inr(beforeAfter) })}
       </p>
       <ul className="ranges">
         {c.parts.map((p) => {
@@ -289,11 +287,11 @@ function GroupsCard({ c, beforeAfter }: { c: GroupComparison; beforeAfter: numbe
           return (
             <li key={p.key} className={p.verdict}>
               <div className="range-head">
-                <b>{p.label}</b>
-                <span className={`badge ${verdict.cls}`}>{verdict.text}</span>
+                <b>{tr(p.label)}</b>
+                <span className={`badge ${verdict.cls}`}>{t(verdict.text)}</span>
               </div>
               <div className="range-saving">
-                <b>{inrSigned(p.saving)}</b> <span className="muted small">{hasRange ? `likely ${inrSigned(p.low)} to ${inrSigned(p.high)}` : "not enough orders for a range"}</span>
+                <b>{inrSigned(p.saving)}</b> <span className="muted small">{hasRange ? t("likely {low} to {high}", { low: inrSigned(p.low), high: inrSigned(p.high) }) : t("not enough orders for a range")}</span>
               </div>
               {hasRange && (
                 <div className="range-track" aria-hidden>
@@ -302,19 +300,21 @@ function GroupsCard({ c, beforeAfter }: { c: GroupComparison; beforeAfter: numbe
                   <span className="range-dot" style={{ left: at(p.saving) }} />
                 </div>
               )}
-              <div className="muted small">Old box {inr(p.oldBox)} · new box {inr(p.newBox)} per settled order</div>
+              <div className="muted small">{t("Old box {old} · new box {new} per settled order", { old: inr(p.oldBox), new: inr(p.newBox) })}</div>
             </li>
           );
         })}
       </ul>
-      <p className="muted small range-key">The dot is the saving per order, the bar its likely range, and the thin line is zero. A bar that crosses the line could be a saving or a loss. Returns, and
-        the total that includes them, also need at least {c.minReturnedPerGroup} returned orders in each group before they count as proven.</p>
+      <p className="muted small range-key">
+        {t("The dot is the saving per order, the bar its likely range, and the thin line is zero. A bar that crosses the line could be a saving or a loss.")}{" "}
+        {t("Returns, and the total that includes them, also need at least {n} returned orders in each group before they count as proven.", { n: c.minReturnedPerGroup })}
+      </p>
       <ul className="cautions">
-        {c.findings.map((f) => <li key={f}>{f}</li>)}
+        {c.findings.map((f) => <li key={f}>{tr(f)}</li>)}
       </ul>
       <p className="muted small">
-        Settled orders compared: {count(c.oldGroup.settled)} of {count(c.oldGroup.orders)} in {c.oldGroup.boxCode}, {count(c.newGroup.settled)} of {count(c.newGroup.orders)} in{" "}
-        {c.newGroup.boxCode}. The ranges are 95% ranges, and rough while few orders have come back.
+        {t("Settled orders compared: {a} of {b} in {old}, {c} of {d} in {new}.", { a: count(c.oldGroup.settled), b: count(c.oldGroup.orders), old: c.oldGroup.boxCode, c: count(c.newGroup.settled), d: count(c.newGroup.orders), new: c.newGroup.boxCode })}{" "}
+        {t("The ranges are 95% ranges, and rough while few orders have come back.")}
       </p>
     </section>
   );

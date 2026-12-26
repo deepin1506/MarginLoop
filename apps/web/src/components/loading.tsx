@@ -1,5 +1,6 @@
 // What the seller sees while something loads, or when a screen breaks.
 
+import { t } from "../i18n";
 import { Component, useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 export const Spinner = () => <span className="spinner" aria-hidden />;
@@ -44,7 +45,7 @@ export function ScreenSkeleton() {
   const slow = useSlow(4_000);
   return (
     <div className="skeleton">
-      <p className={slow ? "muted" : "sr-only"} role="status">{slow ? WAKING : "Loading your numbers…"}</p>
+      <p className={slow ? "muted" : "sr-only"} role="status">{slow ? t(WAKING) : t("Loading your numbers…")}</p>
       <div aria-hidden>
         <div className="page-head"><Bone w="min(420px, 80%)" h={30} /><Bone w="min(560px, 95%)" /></div>
         <div className="card">
@@ -74,9 +75,9 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { broken: 
     return (
       <main className="sign-in">
         <div className="card broken" role="alert">
-          <h1>This screen stopped working.</h1>
-          <p>Your tickets are safe. Reload to carry on.</p>
-          <button className="primary" onClick={() => location.reload()}>Reload</button>
+          <h1>{t("This screen stopped working.")}</h1>
+          <p>{t("Your tickets are safe. Reload to carry on.")}</p>
+          <button className="primary" onClick={() => location.reload()}>{t("Reload")}</button>
         </div>
       </main>
     );

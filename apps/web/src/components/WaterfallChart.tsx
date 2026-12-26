@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { inr, inrSigned } from "../format";
+import { t, tr, useLang } from "../i18n";
 import type { Waterfall } from "../types";
 import { DataTable } from "./ui";
 
@@ -79,6 +80,7 @@ function barPath(x: number, y0: number, y1: number, w: number, r = 4): string {
 
 export function WaterfallChart({ waterfall, startLabel, endLabel, selected, onSelect }: Props) {
   const [ref, W] = useWidth();
+  const lang = useLang();
   const [hover, setHover] = useState<number | null>(null);
   const [showTable, setShowTable] = useState(false);
 
@@ -89,7 +91,7 @@ export function WaterfallChart({ waterfall, startLabel, endLabel, selected, onSe
       const next = run + s.delta;
       out.push({
         key: s.key,
-        label: SHORT[s.key] ?? s.label,
+        label: t(SHORT[s.key] ?? s.label),
         kind: Math.abs(s.delta) < 0.005 ? "flat" : s.delta > 0 ? "up" : "down",
         from: run,
         to: next,
@@ -101,7 +103,7 @@ export function WaterfallChart({ waterfall, startLabel, endLabel, selected, onSe
     }
     out.push({ key: "end", label: endLabel, kind: "total", from: 0, to: waterfall.end, value: waterfall.end });
     return out;
-  }, [waterfall, startLabel, endLabel]);
+  }, [waterfall, startLabel, endLabel, lang]);
 
   const maxV = Math.max(...bars.map((b) => Math.max(b.from, b.to)));
   const minV = Math.min(0, ...bars.map((b) => Math.min(b.from, b.to)));
@@ -123,12 +125,12 @@ export function WaterfallChart({ waterfall, startLabel, endLabel, selected, onSe
 
   return (
     <div className="viz-root waterfall" ref={ref}>
-      {wide ? <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Profit per order bridge from ${inr(waterfall.start)} to ${inr(waterfall.end)}`}>
-        {ticks.map((t) => (
-          <g key={t}>
-            <line x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} className={t === 0 ? "axis-base" : "grid"} />
-            <text x={M.left - 8} y={y(t)} className="tick" textAnchor="end" dominantBaseline="middle">
-              {inr(t, true)}
+      {wide ? <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t("Profit per order, from {from} to {to}", { from: inr(waterfall.start), to: inr(waterfall.end) })}>
+        {ticks.map((v) => (
+          <g key={v}>
+            <line x1={M.left} x2={W - M.right} y1={y(v)} y2={y(v)} className={v === 0 ? "axis-base" : "grid"} />
+            <text x={M.left - 8} y={y(v)} className="tick" textAnchor="end" dominantBaseline="middle">
+              {inr(v, true)}
             </text>
           </g>
         ))}
@@ -150,7 +152,7 @@ export function WaterfallChart({ waterfall, startLabel, endLabel, selected, onSe
               tabIndex={clickable ? 0 : -1}
               onKeyDown={(e) => clickable && (e.key === "Enter" || e.key === " ") && onSelect!(b.key)}
               role={clickable ? "button" : undefined}
-              aria-label={`${b.label}: ${b.kind === "total" ? inr(b.value) : inrSigned(b.value)} per order`}
+              aria-label={`${b.label}: ${b.kind === "total" ? inr(b.value) : inrSigned(b.value)}`}
             >
               {/* Hit target larger than the mark. */}
               <rect x={M.left + i * band} y={M.top} width={band} height={ih} className="hit" />
@@ -202,16 +204,16 @@ export function WaterfallChart({ waterfall, startLabel, endLabel, selected, onSe
         <div className="tooltip" style={{ left: Math.min(Math.max(M.left + (hover! + 0.5) * band, 150), W - 150) }}>
           <strong>{hb.label}</strong>
           {hb.kind === "total" ? (
-            <div>Profit per order: {inr(hb.value)}</div>
+            <div>{t("Profit per order")}: {inr(hb.value)}</div>
           ) : (
             <>
               <div>
-                {startLabel}: {inr(hb.baseValue!)} → {endLabel}: {inr(hb.currentValue!)} per order
+                {startLabel}: {inr(hb.baseValue!)} → {endLabel}: {inr(hb.currentValue!)}
               </div>
               <div>
-                Effect on profit: <b>{inrSigned(hb.value)}</b>
+                {t("Effect on profit")}: <b>{inrSigned(hb.value)}</b>
               </div>
-              {onSelect && <div className="muted">Click to see source orders</div>}
+              {onSelect && <div className="muted">{t("Click to see source orders")}</div>}
             </>
           )}
         </div>
@@ -219,28 +221,28 @@ export function WaterfallChart({ waterfall, startLabel, endLabel, selected, onSe
 
       <div className="chart-foot">
         <span className="legend">
-          <i className="sw sw-up" /> raises profit <i className="sw sw-down" /> lowers profit <i className="sw sw-total" /> profit per order
+          <i className="sw sw-up" /> {t("raises profit")} <i className="sw sw-down" /> {t("lowers profit")} <i className="sw sw-total" /> {t("Profit per order")}
         </span>
         <span className={Math.abs(waterfall.residual) < 1e-6 ? "ok" : "bad"}>
-          Reconciles: steps sum to {inrSigned(waterfall.totalDelta - waterfall.residual)} vs change {inrSigned(waterfall.totalDelta)}
+          {t("The steps add up to {sum}. The change is {change}.", { sum: inrSigned(waterfall.totalDelta - waterfall.residual), change: inrSigned(waterfall.totalDelta) })}
         </span>
         <button className="link" onClick={() => setShowTable((s) => !s)}>
-          {showTable ? "Hide table" : "Show as table"}
+          {showTable ? t("Hide table") : t("Show as table")}
         </button>
       </div>
 
       {showTable && (
         <DataTable
-          label="Profit per order by component"
+          label={t("Profit per order, part by part")}
           rows={waterfall.steps}
           rowKey={(s) => s.key}
           columns={[
-            { head: "Component", cell: (s) => s.label },
-            { head: `${startLabel} / order`, num: true, cell: (s) => inr(s.baseValue) },
-            { head: `${endLabel} / order`, num: true, cell: (s) => inr(s.currentValue) },
-            { head: "Effect on profit", num: true, cell: (s) => inrSigned(s.delta) },
+            { head: t("Part"), cell: (s) => tr(s.label) },
+            { head: startLabel, num: true, cell: (s) => inr(s.baseValue) },
+            { head: endLabel, num: true, cell: (s) => inr(s.currentValue) },
+            { head: t("Effect on profit"), num: true, cell: (s) => inrSigned(s.delta) },
           ]}
-          total={["Profit per order", inr(waterfall.start), inr(waterfall.end), inrSigned(waterfall.totalDelta)]}
+          total={[t("Profit per order"), inr(waterfall.start), inr(waterfall.end), inrSigned(waterfall.totalDelta)]}
         />
       )}
     </div>

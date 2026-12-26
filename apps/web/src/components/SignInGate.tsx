@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, messageOf, SIGNED_OUT_EVENT } from "../api";
+import { t, tr } from "../i18n";
+import { LanguagePicker } from "./language";
 import { BusyButton, Spinner, useSlow, WAKING } from "./loading";
 import { useToast } from "./toast";
 import { Brand } from "./ui";
@@ -64,7 +66,7 @@ export function SignInGate({ children }: { children: ReactNode }) {
       setSession(await api.post<Session>("/api/session/sign-out"));
       setError(null);
     } catch (err) {
-      toast.show({ id: "sign-out", tone: "bad", text: `You're still signed in. ${messageOf(err)}` });
+      toast.show({ id: "sign-out", tone: "bad", text: tr(`You're still signed in. ${messageOf(err)}`) });
     }
   };
 
@@ -73,13 +75,13 @@ export function SignInGate({ children }: { children: ReactNode }) {
       <main className="sign-in">
         {error ? (
           <>
-            <p className="badge bad" role="alert">{error}</p>
-            <button onClick={load}>Try again</button>
+            <p className="badge bad" role="alert">{tr(error)}</p>
+            <button onClick={load}>{t("Try again")}</button>
           </>
         ) : (
           <>
             <Brand />
-            <p className="muted waking" role="status"><Spinner /> {slow ? WAKING : "Loading…"}</p>
+            <p className="muted waking" role="status"><Spinner /> {slow ? t(WAKING) : t("Loading…")}</p>
           </>
         )}
       </main>
@@ -90,12 +92,12 @@ export function SignInGate({ children }: { children: ReactNode }) {
     return (
       <main className="sign-in">
         <form className="card" onSubmit={submit}>
-          <Brand />
-          <h1>See why your profit per order fell, and whether your fix worked.</h1>
-          <label htmlFor="passcode">Passcode</label>
+          <div className="sign-in-top"><Brand /><LanguagePicker /></div>
+          <h1>{t("See why your profit per order fell, and whether your fix worked.")}</h1>
+          <label htmlFor="passcode">{t("Passcode")}</label>
           <input id="passcode" type="password" autoComplete="current-password" autoFocus required value={passcode} onChange={(e) => setPasscode(e.target.value)} />
-          {error && <p className="badge bad" role="alert">{error}</p>}
-          <BusyButton className="primary" busy={busy} busyLabel="Signing in…" disabled={!passcode.trim()}>Sign in</BusyButton>
+          {error && <p className="badge bad" role="alert">{tr(error)}</p>}
+          <BusyButton className="primary" busy={busy} busyLabel={t("Signing in…")} disabled={!passcode.trim()}>{t("Sign in")}</BusyButton>
         </form>
       </main>
     );

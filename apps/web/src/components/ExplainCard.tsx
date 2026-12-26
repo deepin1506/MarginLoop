@@ -3,14 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, messageOf } from "../api";
 import type { ComponentKey, DimensionKey, Explanation, ExplanationsView } from "../types";
-import { t } from "../i18n";
+import { clockTime } from "../format";
+import { t, tr } from "../i18n";
+import { InMyLanguage } from "./language";
 import { RowBones, Spinner } from "./loading";
 import { useToast } from "./toast";
 
 const MAX_MISSES = 6;
 /** Short, so each new step shows up soon after it happens. */
 const WAIT_MS = 1500;
-const SPLIT: Record<DimensionKey, string> = { zone: "shipping zone", qty: "units per order", status: "order outcome", box: "box" };
+const SPLIT: Record<DimensionKey, string> = { zone: "See the split by shipping zone", qty: "See the split by units per order", status: "See the split by order outcome", box: "See the split by box" };
 
 const busy = (v: ExplanationsView | undefined) => v?.questions.some((q) => q.explanation?.state === "asking") ?? false;
 
@@ -45,7 +47,7 @@ export function ExplainCard({ onLook }: { onLook: (component: ComponentKey, spli
       }
     }
     if (watched && location.hash && location.hash !== "#analyze") {
-      toast.show({ id: "explain", tone: "info", text: "Drilldown has finished with your question.", action: { label: "Go to it", run: () => void (location.hash = "analyze") } });
+      toast.show({ id: "explain", tone: "info", text: t("Drilldown has finished with your question."), action: { label: t("Go to it"), run: () => void (location.hash = "analyze") } });
     }
   }, [toast]);
 
@@ -80,7 +82,7 @@ export function ExplainCard({ onLook }: { onLook: (component: ComponentKey, spli
       </p>
       {!view && !error && <RowBones rows={2} />}
       {view && (
-        <div className="questions" role="group" aria-label="Questions for Drilldown">
+        <div className="questions" role="group" aria-label={t("Questions for Drilldown")}>
           {view.questions.map((q) => (
             <button
               key={q.id}
@@ -89,41 +91,45 @@ export function ExplainCard({ onLook }: { onLook: (component: ComponentKey, spli
               onClick={() => (q.explanation ? setPicked(q.id) : void ask(q.id))}
             >
               {(sending === q.id || q.explanation?.state === "asking") && <Spinner />}
-              {q.text}
+              {tr(q.text)}
             </button>
           ))}
         </div>
       )}
-      {view && !view.connected && <p className="badge info">Drilldown isn't connected yet, so it can't answer. <a href="#agents">See your helpers</a></p>}
-      {error && <p className="badge bad" role="alert">{error} <button className="link" onClick={() => { setError(null); void follow(); }}>Check again</button></p>}
+      {view && !view.connected && <p className="badge info">{t("Drilldown isn't connected yet, so it can't answer.")} <a href="#agents">{t("See your helpers")}</a></p>}
+      {error && <p className="badge bad" role="alert">{tr(error)} <button className="link" onClick={() => { setError(null); void follow(); }}>{t("Check again")}</button></p>}
 
       {x?.state === "asking" && <Live x={x} />}
       {open && x?.state === "done" && x.result && (
         <>
-          <blockquote className="agent-quote">
-            <b>{open.text}</b>
-            <p role="status">{x.result.answer}</p>
-          </blockquote>
+          <InMyLanguage key={open.id} of={{ kind: "explanation", id: open.id }} texts={[x.result.answer]} note={t("Drilldown answered in English. This says the same thing.")}>
+            {(english) => (
+              <blockquote className="agent-quote">
+                <b>{english ? open.text : tr(open.text)}</b>
+                <p role="status">{english ? x.result!.answer : tr(x.result!.answer)}</p>
+              </blockquote>
+            )}
+          </InMyLanguage>
           <p className="small muted">
-            {x.result.writtenBy === "gemini" ? `Written by Gemini (${x.result.model}) for Drilldown.` : "Built from the numbers by Drilldown, without AI wording."} MarginLoop checked every number against its own.
+            {x.result.writtenBy === "gemini" ? t("Written by Gemini ({model}) for Drilldown.", { model: x.result.model ?? "" }) : t("Built from the numbers by Drilldown, without AI wording.")} {t("MarginLoop checked every number against its own.")}
           </p>
           <div className="explain-next">
             {x.result.lookAt && open.id !== "profit" && (
-              <button onClick={() => onLook(open.id as ComponentKey, x.result!.lookAt!)}>See the split by {SPLIT[x.result.lookAt]}</button>
+              <button onClick={() => onLook(open.id as ComponentKey, x.result!.lookAt!)}>{t(SPLIT[x.result.lookAt])}</button>
             )}
-            {view?.connected && <button className="link" disabled={sending !== null} onClick={() => void ask(open.id, true)}>Ask again</button>}
+            {view?.connected && <button className="link" disabled={sending !== null} onClick={() => void ask(open.id, true)}>{t("Ask again")}</button>}
           </div>
         </>
       )}
       {open && x?.state === "failed" && (
         <div className="explain-next">
-          <p className="badge warn" role="alert">{x.error}</p>
-          {view?.connected && <button className="primary" disabled={sending !== null} onClick={() => void ask(open.id)}>Try again</button>}
+          <p className="badge warn" role="alert">{tr(x.error ?? "")}</p>
+          {view?.connected && <button className="primary" disabled={sending !== null} onClick={() => void ask(open.id)}>{t("Try again")}</button>}
         </div>
       )}
       {x && x.state !== "asking" && (
         <details>
-          <summary>What happened</summary>
+          <summary>{t("What happened")}</summary>
           <Steps x={x} />
         </details>
       )}
@@ -142,14 +148,12 @@ function Live({ x }: { x: Explanation }) {
     <div className="badge info live">
       <Steps x={x} live />
       <p className="small" role="status">
-        {seconds > 8 ? "If Drilldown was asleep, waking up takes about a minute. " : ""}You can leave this screen.
+        {seconds > 8 && `${t("If Drilldown was asleep, waking up takes about a minute.")} `}{t("You can leave this screen.")}
       </p>
       <span className="clock" aria-hidden>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span>
     </div>
   );
 }
-
-const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", second: "2-digit" });
 
 function Steps({ x, live = false }: { x: Explanation; live?: boolean }) {
   return (
@@ -159,8 +163,8 @@ function Steps({ x, live = false }: { x: Explanation; live?: boolean }) {
         return (
           <li key={i} className={now ? "now" : undefined}>
             {now ? <Spinner /> : <span aria-hidden>{x.state === "failed" && i === x.steps.length - 1 ? "✕" : "✓"}</span>}
-            <span>{s.text}</span>
-            <time className="muted" dateTime={s.at}>{clock(s.at)}</time>
+            <span>{tr(s.text)}</span>
+            <time className="muted" dateTime={s.at}>{clockTime(s.at)}</time>
           </li>
         );
       })}

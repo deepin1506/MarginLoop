@@ -25,7 +25,7 @@
   --rail-soft: #b9c0e4;
   --rail-on: rgba(255, 255, 255, 0.12);
   --marigold: #ffb84a;
-  font-family: "Anek Latin Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "Anek Latin Variable", "Anek Devanagari Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -386,6 +386,22 @@ select, input { min-height: 44px; border: 1px solid var(--baseline); background:
 /* Help */
 .rail .help-button { justify-content: flex-start; gap: 12px; margin: 0 10px; border-radius: 22px; min-height: 44px; font-size: 16px; }
 .rail .help-button .icon { stroke: var(--marigold); }
+
+/* Language. Indian scripts need more room above and below each line than Latin letters do. */
+.language { display: inline-flex; align-items: center; position: relative; min-height: 44px; }
+.language .icon { position: absolute; left: 12px; pointer-events: none; stroke: var(--marigold); }
+.language select { width: 100%; min-height: 44px; padding: 4px 34px 4px 44px; border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 22px; background: transparent; color: var(--rail-text); font: inherit; font-size: 16px; font-weight: 600; appearance: none; cursor: pointer; }
+.language::after { content: ""; position: absolute; right: 16px; width: 8px; height: 8px; margin-top: -4px; border: solid var(--rail-soft); border-width: 0 2px 2px 0; transform: rotate(45deg); pointer-events: none; }
+.language select:hover { background: rgba(255, 255, 255, 0.08); }
+.language option { background: var(--surface-1); color: var(--text-primary); }
+.rail .language { margin: -14px 10px 0; }
+.language-buttons { display: flex; gap: 10px; justify-content: center; margin: 0 0 14px; }
+.language-buttons button { flex: 1 1 0; max-width: 170px; min-height: 48px; font-size: 18px; }
+.language-buttons button[aria-pressed="true"] { border-color: var(--accent); background: var(--tint); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.original { margin: 8px 0 0; }
+:root:not([lang^="en"]) { line-height: 1.6; }
+:root:not([lang^="en"]) body { line-height: 1.6; }
+:root:not([lang^="en"]) h1, :root:not([lang^="en"]) h2, :root:not([lang^="en"]) .answer-head h2 { line-height: 1.4; letter-spacing: 0; }
 .sheet { width: min(520px, calc(100vw - 32px)); max-width: none; max-height: min(82vh, 760px); padding: 0; border: 0; border-radius: 16px; background: var(--surface-1); color: var(--text-primary); box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35); font-size: 17px; }
 .sheet::backdrop { background: rgba(10, 13, 28, 0.6); }
 .sheet-body { padding: 24px 26px 26px; }
@@ -410,8 +426,13 @@ select, input { min-height: 44px; border: 1px solid var(--baseline); background:
 /* Sign-in */
 .sign-in { min-height: 100vh; min-height: 100dvh; display: grid; place-content: center; justify-items: center; padding: 16px; background: var(--rail); color: var(--rail-text); }
 .sign-in .muted { color: var(--rail-soft); }
-.sign-in form { width: min(400px, calc(100vw - 32px)); margin: 0; display: grid; gap: 10px; padding: 32px 30px; color: var(--text-primary); border: 0; }
+.sign-in form { width: min(400px, calc(100vw - 32px)); margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 32px 30px; color: var(--text-primary); border: 0; }
 .sign-in form p { margin: 0; }
+.sign-in-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.sign-in-top .language .icon { display: none; }
+.sign-in-top .language select { padding-left: 16px; border-color: var(--border); background: none; color: var(--text-primary); }
+.sign-in-top .language select:hover { background: var(--tint); }
+.sign-in-top .language::after { border-color: var(--text-secondary); }
 .sign-in h1 { font-size: 21px; line-height: 1.35; font-weight: 500; letter-spacing: 0; margin: 6px 0 12px; }
 .sign-in label { font-weight: 600; }
 .sign-in input { font-size: 16px; min-height: 46px; background: var(--page); }
@@ -486,8 +507,9 @@ button .spinner, .file .spinner { margin-right: 8px; }
   .brand, .rail .brand { padding: 0; }
   .shell { background: linear-gradient(var(--rail), var(--rail)) no-repeat 0 0 / 100% 64px; }
   .rail > .brand { position: absolute; left: 24px; top: 0; height: 64px; color: var(--rail-text); }
-  .rail .seller { position: absolute; top: 0; right: 120px; margin: 0; padding: 0 24px; height: 64px; display: flex; justify-content: flex-end; align-items: center; gap: 16px; color: var(--rail-text); text-align: right; }
+  .rail .seller { position: absolute; top: 0; right: 270px; margin: 0; padding: 0 24px; height: 64px; display: flex; justify-content: flex-end; align-items: center; gap: 16px; color: var(--rail-text); text-align: right; }
   .rail .help-button { position: absolute; top: 10px; right: 24px; margin: 0; padding: 4px 16px 4px 12px; gap: 8px; }
+  .rail .language { position: absolute; top: 10px; right: 134px; margin: 0; }
   .steps { position: sticky; top: 0; z-index: 5; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; background: var(--rail); padding: 0 14px; }
   .steps a { border-radius: 0; padding: 10px 10px 11px; border-bottom: 3px solid transparent; }
   .steps a[aria-current] { background: none; border-bottom-color: var(--marigold); }
@@ -515,7 +537,11 @@ button .spinner, .file .spinner { margin-right: 8px; }
   .steps .icon { stroke: currentColor; }
   .steps a[aria-current] .icon { stroke: var(--accent); }
   .steps small { display: none; }
-  .rail .help-button { top: 8px; right: 14px; }
+  .rail .help-button { top: 8px; right: 10px; padding: 4px 12px 4px 9px; gap: 6px; font-size: 15px; }
+  .rail .language { top: 8px; right: 104px; }
+  .rail .language .icon { display: none; }
+  .rail .language select { padding: 4px 28px 4px 14px; font-size: 16px; }
+  .rail .language::after { right: 13px; }
   .steps .done { color: var(--good-text); margin-left: 3px; }
   .main { padding: 18px 14px calc(120px + env(safe-area-inset-bottom)); }
   .toasts { right: 14px; bottom: auto; top: 68px; } /* the bottom belongs to the next step */

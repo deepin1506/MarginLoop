@@ -3,6 +3,7 @@ import { api, ApiError, currentDataset, messageOf } from "./api";
 import { AgentsSection } from "./components/AgentsSection";
 import { AnalyzeSection } from "./components/AnalyzeSection";
 import { HelpButton, HelpProvider } from "./components/Help";
+import { LanguagePicker } from "./components/language";
 import { ScreenSkeleton } from "./components/loading";
 import { useSignOut } from "./components/SignInGate";
 import { PlanSection } from "./components/PlanSection";
@@ -11,7 +12,7 @@ import { Brand, Icon, type PageId, type StepId } from "./components/ui";
 import { UploadPanel } from "./components/UploadPanel";
 import { VerifySection } from "./components/VerifySection";
 import { inr } from "./format";
-import { t } from "./i18n";
+import { t, tr } from "./i18n";
 import type { BoxForecast, DatasetInfo, Health, MarginAnalysis, Ticket } from "./types";
 
 interface Loaded {
@@ -151,14 +152,15 @@ export function App() {
       <header className="rail">
         <Brand />
         <HelpButton />
+        <LanguagePicker />
         {!uploading && (
-          <nav className="steps" aria-label="Steps">
+          <nav className="steps" aria-label={t("Steps")}>
             {steps.map((s) => (
               <a key={s} href={`#${s}`} aria-current={s === step ? "step" : undefined}>
                 <Icon name={s} />
                 <span>
                   {t(LABELS[s])}
-                  {done(s) && <i className="done" role="img" aria-label="done">✓</i>}
+                  {done(s) && <i className="done" role="img" aria-label={t("done")}>✓</i>}
                   <small>{notes[s] || (error ? "" : <span className="bone" />)}</small>
                 </span>
               </a>
@@ -175,20 +177,20 @@ export function App() {
         {seller && (
           <div className="seller">
             <div>
-              <b>{seller.name}</b>
-              <small>{[seller.city, seller.synthetic ? "Sample data" : "Not saved"].filter(Boolean).join(" · ")}</small>
+              <b>{tr(seller.name)}</b>
+              <small>{[tr(seller.city), seller.synthetic ? t("Sample data") : t("Not saved")].filter(Boolean).join(" · ")}</small>
             </div>
           </div>
         )}
         {!seller && <div className="seller" />}
-        {signOut && <button className="link sign-out" onClick={signOut}>Sign out</button>}
+        {signOut && <button className="link sign-out" onClick={signOut}>{t("Sign out")}</button>}
       </header>
 
       <main className="main">
-        {notice && <p className="badge warn" role="status">{notice}</p>}
+        {notice && <p className="badge warn" role="status">{tr(notice)}</p>}
         {error && (
           <div className="badge bad" role="alert">
-            Your numbers didn't load. {error} <button className="link" onClick={() => void load()}>Try again</button>
+            {t("Your numbers didn't load.")} {tr(error)} <button className="link" onClick={() => void load()}>{t("Try again")}</button>
           </div>
         )}
         {!data && !error && <ScreenSkeleton />}
@@ -217,7 +219,7 @@ export function App() {
             </div>
 
             <footer className="muted small">
-              {data.analysis.seller.note} {t("MarginLoop calculates every number itself. AI only writes the words.")}
+              {tr(data.analysis.seller.note)} {t("MarginLoop calculates every number itself. AI only writes the words.")}
             </footer>
           </div>
         )}
@@ -232,21 +234,21 @@ function ToldCard({ info }: { info: DatasetInfo }) {
   return (
     <section className="card told">
       <div>
-        <h2>What you told us</h2>
+        <h2>{t("What you told us")}</h2>
         <dl>
-          {info.told.map((t) => (
-            <div key={t.label}>
-              <dt>{t.label}</dt>
-              <dd>{t.value}</dd>
+          {info.told.map((x) => (
+            <div key={x.label}>
+              <dt>{tr(x.label)}</dt>
+              <dd>{tr(x.value)}</dd>
             </div>
           ))}
         </dl>
       </div>
       <div>
-        <h2>How your sheets were read</h2>
+        <h2>{t("How your sheets were read")}</h2>
         <ul>
-          <li>From {info.files.join(" and ")}.</li>
-          {info.notes.map((n) => <li key={n}>{n}</li>)}
+          <li>{t("From {files}.", { files: info.files.join(" + ") })}</li>
+          {info.notes.map((n) => <li key={n}>{tr(n)}</li>)}
         </ul>
       </div>
     </section>
