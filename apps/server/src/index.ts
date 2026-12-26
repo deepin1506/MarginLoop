@@ -59,6 +59,8 @@ const app = await buildApp({
   critic: makeCritic(cfg),
   mapper: makeMapper(cfg),
   triageAgent: cfg.triageAgent && new A2AAgent({ name: "TriageAgent", ...cfg.triageAgent }),
+  // Its host needs about a minute to wake it up, so it gets a little longer than the others.
+  drilldown: cfg.drilldown && new A2AAgent({ name: "Drilldown", ...cfg.drilldown, wakeMs: 110_000 }),
   webDist: cfg.webDist,
   mcp: cfg.mcp,
   auth: { passcode: cfg.passcode },

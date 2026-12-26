@@ -96,7 +96,7 @@ export function App() {
   const show = (datasetId: string | null) => {
     currentDataset.set(datasetId);
     setNotice(null);
-    for (const id of ["gemini", "ticket", "verify", "dispute"]) toast.dismiss(id); // they were about the other data
+    for (const id of ["gemini", "ticket", "verify", "dispute", "explain"]) toast.dismiss(id); // they were about the other data
     setUploading(false);
     location.hash = "analyze";
     window.scrollTo(0, 0);
@@ -194,7 +194,7 @@ export function App() {
         {data && (
           <div hidden={uploading}>
             <div id="step-analyze" hidden={step !== "analyze"}>
-              <AnalyzeSection analysis={data.analysis}>{isUpload && <ToldCard info={data.info} />}</AnalyzeSection>
+              <AnalyzeSection analysis={data.analysis} canAsk={!isUpload}>{isUpload && <ToldCard info={data.info} />}</AnalyzeSection>
             </div>
             <div id="step-forecast" hidden={step !== "forecast"}>
               <ForecastSection forecast={data.forecast} isUpload={isUpload} />
@@ -217,7 +217,7 @@ export function App() {
               {next && (next !== "verify" || ticket) && <a className="button primary next" href={`#${next}`}>{NEXT[next]}</a>}
             </div>
             <footer className="muted small">
-              {data.analysis.seller.note} Calculations run in application code. Gemini only drafts ticket text and suggests columns.
+              {data.analysis.seller.note} Calculations run in application code. Gemini only writes text and suggests columns.
             </footer>
           </div>
         )}

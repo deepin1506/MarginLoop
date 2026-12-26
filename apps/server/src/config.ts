@@ -22,6 +22,8 @@ export interface Config {
   passcode?: string;
   /** The agent that prepares disputes. Off unless both are set. */
   triageAgent?: { url: string; key: string };
+  /** The agent that explains why a figure moved. Off unless both are set. */
+  drilldown?: { url: string; key: string };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -32,9 +34,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (env.K_SERVICE && !passcode) throw new Error("Set APP_PASSCODE before running on Cloud Run");
   const thinking = (env.GEMINI_THINKING || "low") as Thinking;
   if (!THINKING_LEVELS.includes(thinking)) throw new Error(`GEMINI_THINKING must be one of ${THINKING_LEVELS.join(", ")}`);
-  const triageUrl = env.TRIAGE_AGENT_URL?.trim();
-  const triageKey = env.TRIAGE_AGENT_KEY?.trim();
-  if (!triageUrl !== !triageKey) throw new Error("Set both TRIAGE_AGENT_URL and TRIAGE_AGENT_KEY, or neither");
+  const agent = (name: string) => {
+    const url = env[`${name}_URL`]?.trim();
+    const key = env[`${name}_KEY`]?.trim();
+    if (!url !== !key) throw new Error(`Set both ${name}_URL and ${name}_KEY, or neither`);
+    return url && key ? { url, key } : undefined;
+  };
   return {
     port: Number(env.PORT ?? 8080),
     // Without a passcode, only this computer can open the app. Otherwise anyone on the same Wi-Fi could.
@@ -61,7 +66,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     // What visitors type to open the web app. Unset means open, which is only allowed off Cloud Run.
     passcode,
-    // Its key is TriageAgent's own API_KEY. From Secret Manager on Cloud Run.
-    triageAgent: triageUrl && triageKey ? { url: triageUrl, key: triageKey } : undefined,
+    // Each key is the other agent's own: TriageAgent's API_KEY, Drilldown's A2A_API_KEY. From Secret Manager on Cloud Run.
+    triageAgent: agent("TRIAGE_AGENT"),
+    drilldown: agent("DRILLDOWN"),
   };
 }

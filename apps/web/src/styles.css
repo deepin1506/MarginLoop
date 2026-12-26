@@ -262,7 +262,6 @@ select, input { min-height: 40px; border: 1px solid var(--baseline); background:
 .steps .agents-link::before { content: ""; position: absolute; left: 10px; right: 10px; top: -8px; border-top: 1px solid rgba(255, 255, 255, 0.16); }
 .agent-cards { display: grid; gap: 14px; }
 .agent { border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; min-width: 0; overflow-wrap: anywhere; }
-.agent.planned { border-style: dashed; border-color: var(--baseline); }
 .agent header { display: flex; justify-content: space-between; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
 .agent header h3 { margin: 0; font-size: 18px; }
 .agent header .badge { margin: 0; padding: 3px 11px; font-weight: 600; }
@@ -288,6 +287,21 @@ select, input { min-height: 40px; border: 1px solid var(--baseline); background:
 .history { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; font-size: 15px; }
 .history li { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 2px 14px; }
 .agent-quote p { white-space: pre-line; margin: 8px 0 0; }
+
+.questions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.questions button { text-align: left; }
+.questions button[aria-pressed="true"] { border-color: var(--accent); background: var(--tint); color: var(--accent); }
+.explain-next { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 12px 0; }
+.explain-next .badge { margin: 0; flex: 1 1 320px; }
+.live { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; }
+.live .live-steps { grid-column: 1 / -1; }
+.live p { margin: 0; }
+.live .clock { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.live-steps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; font-size: 15px; }
+.live .live-steps { margin: 0; }
+.live-steps li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
+.live-steps .now { font-weight: 600; }
+.live-steps time { font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
 
 /* Sign-in */
 .sign-in { min-height: 100vh; min-height: 100dvh; display: grid; place-content: center; justify-items: center; padding: 16px; background: var(--rail); color: var(--rail-text); }

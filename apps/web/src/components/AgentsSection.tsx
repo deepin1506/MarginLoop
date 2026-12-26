@@ -1,5 +1,5 @@
 // Who works with MarginLoop: the AI helpers inside it, and separate agents it reaches over A2A.
-// Only what the server has really read or seen is shown. A planned agent says so.
+// Only what the server has really read or seen is shown.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, messageOf } from "../api";
@@ -13,6 +13,11 @@ const HELPERS: Record<AgentsInfo["helpers"][number]["id"], { name: string; job: 
   writer: { name: "Ticket writer", job: "Writes the trial ticket. Can't change a figure or approve anything.", without: "Offline template, no AI" },
   checker: { name: "Wording checker", job: "Reads each AI draft for claims the numbers don't support, and can stop it.", without: "Off" },
   columns: { name: "Column finder", job: "Suggests which column is which in your sheets. You confirm each one.", without: "By column name, no AI" },
+};
+
+const REMOTE: Record<Remote["id"], { name: string; planned: string; waking: string }> = {
+  triageagent: { name: "TriageAgent", planned: "Prepares shipping disputes for you to approve. MarginLoop needs its address and key first.", waking: "about half a minute" },
+  drilldown: { name: "Drilldown", planned: "Explains why a number moved, using only totals. MarginLoop needs its address and key first.", waking: "about a minute" },
 };
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
@@ -35,7 +40,10 @@ export function AgentsSection({ active }: { active: boolean }) {
       setInfo(quick);
       if (quick.agents.some((a) => a.status !== "not_set_up")) {
         setChecking(true);
-        setInfo(await api.post<AgentsInfo>("/api/agents/check"));
+        let checked = await api.post<AgentsInfo>("/api/agents/check");
+        // One request can't wait for the slowest start, so an agent that didn't answer gets one more.
+        if (checked.agents.some((a) => a.status === "unreachable")) checked = await api.post<AgentsInfo>("/api/agents/check");
+        setInfo(checked);
       }
     } catch (e) {
       setError(messageOf(e));
@@ -48,7 +56,6 @@ export function AgentsSection({ active }: { active: boolean }) {
     if (active) void refresh();
   }, [active, refresh]);
 
-  const triage = info?.agents.find((a) => a.id === "triageagent");
   return (
     <>
       <PageHead title="The agents that work with you">
@@ -59,21 +66,12 @@ export function AgentsSection({ active }: { active: boolean }) {
       <section className="card">
         <div className="card-head">
           <h2>Separate agents</h2>
-          {triage && triage.status !== "not_set_up" && <BusyButton onClick={() => void refresh()} busy={checking} busyLabel="Checking…">Check again</BusyButton>}
+          {info?.agents.some((a) => a.status !== "not_set_up") && <BusyButton onClick={() => void refresh()} busy={checking} busyLabel="Checking…">Check again</BusyButton>}
         </div>
         <p className="muted">MarginLoop talks to these over A2A (Agent2Agent), an open standard. Each agent describes itself on a card that MarginLoop reads from the agent.</p>
         {!info && !error && <RowBones rows={4} />}
         <div className="agent-cards">
-          {triage && <TriageCard a={triage} checking={checking} />}
-          {info && (
-            <article className="agent planned">
-              <header>
-                <h3>Drilldown</h3>
-                <span className="badge info">Not connected yet</span>
-              </header>
-              <p>Planned: ask your own questions about these numbers. There is no card to show until it's connected.</p>
-            </article>
-          )}
+          {info?.agents.map((a) => <RemoteCard key={a.id} a={a} checking={checking && a.status !== "not_set_up"} />)}
         </div>
       </section>
 
@@ -100,12 +98,12 @@ export function AgentsSection({ active }: { active: boolean }) {
   );
 }
 
-function TriageCard({ a, checking }: { a: Remote; checking: boolean }) {
+function RemoteCard({ a, checking }: { a: Remote; checking: boolean }) {
   const connected = a.status === "connected";
   return (
     <article className="agent">
       <header>
-        <h3>{a.card?.name ?? "TriageAgent"}</h3>
+        <h3>{a.card?.name ?? REMOTE[a.id].name}</h3>
         {checking ? (
           <span className="badge info" role="status"><Spinner /> Checking</span>
         ) : (
@@ -114,9 +112,9 @@ function TriageCard({ a, checking }: { a: Remote; checking: boolean }) {
           </span>
         )}
       </header>
-      {checking && !a.card && <p className="muted">Waiting for its card. If it was asleep, waking up takes about half a minute.</p>}
+      {checking && !a.card && <p className="muted">Waiting for its card. If it was asleep, waking up takes {REMOTE[a.id].waking}.</p>}
       {!checking && a.why && <p className="badge warn">{a.why}</p>}
-      {a.status === "not_set_up" && <p>Prepares shipping disputes for you to approve. MarginLoop needs its address and key first.</p>}
+      {a.status === "not_set_up" && <p>{REMOTE[a.id].planned}</p>}
       {a.card && (
         <>
           <p>{a.card.description}</p>

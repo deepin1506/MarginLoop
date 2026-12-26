@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Dispute } from "../agents/disputes";
+import type { Explanation } from "../agents/explanations";
 import type { Proposal, Store, Ticket } from "./types";
 
 /**
@@ -13,14 +14,16 @@ export class MemoryStore implements Store {
   private proposals = new Map<string, Proposal>();
   private tickets = new Map<string, Ticket>();
   private disputes = new Map<string, Dispute>();
+  private explanations = new Map<string, Explanation>();
 
   constructor(private file?: string) {
     this.kind = file ? `file (${file})` : "memory";
     if (file && existsSync(file)) {
-      const data = JSON.parse(readFileSync(file, "utf8")) as { proposals: Proposal[]; tickets: Ticket[]; disputes?: Dispute[] };
+      const data = JSON.parse(readFileSync(file, "utf8")) as { proposals: Proposal[]; tickets: Ticket[]; disputes?: Dispute[]; explanations?: Explanation[] };
       for (const p of data.proposals) this.proposals.set(p.proposalId, p);
       for (const t of data.tickets) this.tickets.set(t.ticketId, t);
       for (const d of data.disputes ?? []) this.disputes.set(d.disputeId, d);
+      for (const x of data.explanations ?? []) this.explanations.set(x.explanationId, x);
     }
   }
 
@@ -28,7 +31,8 @@ export class MemoryStore implements Store {
     if (!this.file) return;
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = this.file + ".tmp";
-    writeFileSync(tmp, JSON.stringify({ proposals: [...this.proposals.values()], tickets: [...this.tickets.values()], disputes: [...this.disputes.values()] }, null, 2));
+    const [proposals, tickets, disputes, explanations] = [this.proposals, this.tickets, this.disputes, this.explanations].map((m) => [...m.values()]);
+    writeFileSync(tmp, JSON.stringify({ proposals, tickets, disputes, explanations }, null, 2));
     renameSync(tmp, this.file);
   }
 
@@ -71,6 +75,16 @@ export class MemoryStore implements Store {
 
   async putDispute(d: Dispute) {
     this.disputes.set(d.disputeId, structuredClone(d));
+    this.flush();
+  }
+
+  async getExplanation(id: string) {
+    const x = this.explanations.get(id);
+    return x ? structuredClone(x) : null;
+  }
+
+  async putExplanation(x: Explanation) {
+    this.explanations.set(x.explanationId, structuredClone(x));
     this.flush();
   }
 }

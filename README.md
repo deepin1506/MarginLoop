@@ -8,8 +8,8 @@ Built for Gemini 4 Sprints · Open Innovation / AI for India. **All data in this
 
 > **Relation to Drilldown and TriageAgent.** The spec asked to reuse code from these two repos. They
 > are private and weren't accessible when this was built, so MarginLoop was written from scratch at
-> the spec's file paths. TriageAgent existed before this sprint. It is now
-> [connected as a separate agent](#agents-that-work-together) over A2A. Drilldown isn't connected yet.
+> the spec's file paths. Both existed before this sprint. The
+> [connections between them](#agents-that-work-together), over A2A, are new. All three stay separate apps.
 
 ## Run it locally
 
@@ -146,7 +146,32 @@ Limits: one product at a time, one row per order, and no GST, TCS or TDS yet, so
 
 ## Agents that work together
 
-Verify finds settled trial orders whose shipping was billed above the rate table: 3 orders, ₹84.00 in the demo. MarginLoop can ask **TriageAgent**, a separate agent in its own repo and language (Python, LangGraph), to prepare the dispute. The two talk over [A2A](https://a2a-protocol.org) 1.0, using the official SDKs on both sides.
+MarginLoop asks two separate agents for help, each in its own repo. They talk over [A2A](https://a2a-protocol.org) 1.0, using the official SDKs on both sides.
+
+| Agent | Built with | What MarginLoop asks it |
+|---|---|---|
+| **Drilldown** | TypeScript | Why did this number move? |
+| **TriageAgent** | Python, LangGraph | Prepare a dispute for these overcharged orders |
+
+### Drilldown explains a change
+
+The Analyze screen offers fixed questions: why profit per order moved, and why its biggest costs did.
+
+| Step | Who | What happens |
+|---|---|---|
+| 1 | MarginLoop | Adds up the settled orders by delivery zone, outcome and units. Sends those totals only, never an order number, a date or a name |
+| 2 | Drilldown | Refuses totals that don't add up. Works out whether the mix of orders changed or the averages did |
+| 3 | Drilldown | Gemini writes the answer, and Drilldown checks it. If that fails twice, it uses sentences built from the numbers |
+| 4 | MarginLoop | Checks the answer again against its own figures: every number, whose number it is, and which way it moved |
+| 5 | Seller | Sees the checked answer, who worded it, and each step as it happened |
+
+In the demo, shipping per order rose ₹9.60 although no zone got more expensive: national orders went from 25% to 50% of all orders.
+
+If either app restarts halfway, MarginLoop asks again by itself. Finished answers are saved, and new figures never show an old answer. The checks cover numbers and directions, not every possible claim in words.
+
+### TriageAgent prepares a dispute
+
+Verify finds settled trial orders whose shipping was billed above the rate table: 3 orders, ₹84.00 in the demo. MarginLoop can ask TriageAgent to prepare the dispute.
 
 | Step | Who | What happens |
 |---|---|---|
@@ -163,14 +188,18 @@ If the answer to an approval gets lost, MarginLoop says it doesn't know whether 
 
 **Nothing is lost on a refresh or a restart.** Both agents save every step, and each one picks up where it stopped. The Verify screen keeps the filed ticket's text, a list of what happened, and a link to the same dispute on TriageAgent's own site. A link is shown only if it leads to `TRIAGE_AGENT_URL`. TriageAgent needs a database for this on a host that wipes its disk (its `DATABASE_URL`). Without one, a restart there forgets the dispute, and MarginLoop says so.
 
-The **Agents** screen shows each AI helper inside MarginLoop with its last job, and the card TriageAgent publishes about itself. It says "Connected" only after reading the card and having the key accepted.
+### The Agents screen and settings
+
+The **Agents** screen shows each AI helper inside MarginLoop with its last job, and the card each separate agent publishes about itself. It says "Connected" only after reading the card and having the key accepted.
 
 | Setting | What it is |
 |---|---|
 | `TRIAGE_AGENT_URL` | TriageAgent's address. Must be `https://`, except on your own computer |
 | `TRIAGE_AGENT_KEY` | Its `API_KEY`. MarginLoop sends it only to that address |
+| `DRILLDOWN_URL` | Drilldown's address, with the same rule |
+| `DRILLDOWN_KEY` | Its `A2A_API_KEY`. MarginLoop sends it only to that address |
 
-Set both or neither. The code is in [`agents/`](apps/server/src/agents).
+For each agent, set both or neither. The code is in [`agents/`](apps/server/src/agents).
 
 ## MCP server: MarginLoop as tools for other agents
 
@@ -298,8 +327,10 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | GET | `/api/dispute?waitMs=` | The overcharged orders and where their dispute stands. Waits up to `waitMs` while TriageAgent works |
 | POST | `/api/dispute` | Asks TriageAgent to prepare the dispute → `202` |
 | POST | `/api/dispute/decision` | `{ approved, proposalHash, approvedBy }` → files that exact proposal, or drops it |
+| GET | `/api/explain?waitMs=` | The questions for Drilldown and where each one stands. Waits up to `waitMs` while it works |
+| POST | `/api/explain` | `{ question, again }` → `202`. `again` asks for a new answer when there already is one |
 | GET | `/api/agents` | The AI helpers and connected agents, with their last jobs |
-| POST | `/api/agents/check` | Reads TriageAgent's card and tries the key |
+| POST | `/api/agents/check` | Reads each agent's card and tries its key |
 | POST | `/mcp` | The MCP tools above, for other agents. Needs the key when `MCP_API_KEY` is set |
 
 ## Layout
@@ -337,7 +368,7 @@ gcloud iam service-accounts create marginloop-app --display-name="MarginLoop app
 gcloud projects add-iam-policy-binding PROJECT_ID --member=serviceAccount:marginloop-app@PROJECT_ID.iam.gserviceaccount.com --role=roles/datastore.user --condition=None
 ```
 
-The three secrets. The script hides what you type and lets only the app read it. The last one is TriageAgent's `API_KEY`:
+The four secrets. The script hides what you type and lets only the app read it. The last two are TriageAgent's `API_KEY` and Drilldown's `A2A_API_KEY`:
 
 ```bash
 bash deploy/save-secret.sh passcode PROJECT_ID
@@ -351,10 +382,14 @@ bash deploy/save-secret.sh gemini-key PROJECT_ID
 bash deploy/save-secret.sh triage-key PROJECT_ID
 ```
 
-Then deploy, and keep only the latest images. To run without TriageAgent, leave out both `TRIAGE_AGENT` settings:
+```bash
+bash deploy/save-secret.sh drilldown-key PROJECT_ID
+```
+
+Then deploy, and keep only the latest images. To run without one of the agents, leave out both of its settings:
 
 ```bash
-gcloud run deploy marginloop --project=PROJECT_ID --source . --region asia-south1 --service-account marginloop-app@PROJECT_ID.iam.gserviceaccount.com --min-instances 0 --max-instances 1 --cpu 1 --memory 1Gi --cpu-throttling --allow-unauthenticated --set-env-vars STORE=firestore,GOOGLE_CLOUD_PROJECT=PROJECT_ID,TRIAGE_AGENT_URL=https://TRIAGE_AGENT_HOST --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest,TRIAGE_AGENT_KEY=triage-agent-key:latest
+gcloud run deploy marginloop --project=PROJECT_ID --source . --region asia-south1 --service-account marginloop-app@PROJECT_ID.iam.gserviceaccount.com --min-instances 0 --max-instances 1 --cpu 1 --memory 1Gi --cpu-throttling --allow-unauthenticated --set-env-vars STORE=firestore,GOOGLE_CLOUD_PROJECT=PROJECT_ID,TRIAGE_AGENT_URL=https://TRIAGE_AGENT_HOST,DRILLDOWN_URL=https://DRILLDOWN_HOST --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest,TRIAGE_AGENT_KEY=triage-agent-key:latest,DRILLDOWN_KEY=drilldown-key:latest
 ```
 
 ```bash
@@ -371,7 +406,7 @@ Free limits, read from Google's pricing pages on 25 December 2026. They can chan
 | Firestore | 1 GiB, plus 50,000 reads and 20,000 writes a day | One `(default)` database, with no backups |
 | Cloud Build | 2,500 minutes | Used only when deploying |
 | Artifact Registry | 0.5 GiB | Only the latest two images are kept |
-| Secret Manager | 6 secret versions, 10,000 reads | Three secrets |
+| Secret Manager | 6 secret versions, 10,000 reads | Four secrets |
 
 Data sent to visitors in India isn't in Cloud Run's free allowance, so expect a very small charge with real traffic.
 
@@ -389,6 +424,7 @@ What's done and what remains:
 - [ ] To let other agents call `/mcp` there, store a key as the `mcp-api-key` secret, then add `MCP_API_KEY=mcp-api-key:latest` to `--set-secrets` and the service's hostname as `MCP_ALLOWED_HOSTS`. Until then it answers `403`.
 - [x] Connect the deployed app to TriageAgent. Both have been live with the connection since 26 December 2026.
 - [x] Run one whole dispute between the live apps. On 26 December 2026 the seller asked, approved and got ticket `INC0010001`. TriageAgent took about 3 seconds to write it. Waking it from sleep took about 38 seconds.
+- [x] Connect the deployed app to Drilldown. Both have been live with the connection since 26 December 2026, and the first answers arrived that day.
 - [ ] Uploads live in one server's memory, so they're forgotten when the app sleeps or restarts. Keep `--max-instances 1`, or they'll vanish between requests.
 - [ ] Verify an uploaded trial against a later sheet. Today only the demo seller has one.
 - [ ] The "internal ticket" is a Firestore document. Connect it to a real tracker if one is needed.

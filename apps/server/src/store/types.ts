@@ -1,4 +1,5 @@
 import type { Dispute } from "../agents/disputes";
+import type { Explanation } from "../agents/explanations";
 import type { WordingCheck } from "../critic/critic";
 import type { EvidencePack, TicketDraft } from "../drafter/types";
 import type { BoxForecast, TrialVerification } from "@marginloop/core";
@@ -70,4 +71,6 @@ export interface Store {
   listTickets(): Promise<Ticket[]>;
   getDispute(id: string): Promise<Dispute | null>;
   putDispute(d: Dispute): Promise<void>;
+  getExplanation(id: string): Promise<Explanation | null>;
+  putExplanation(x: Explanation): Promise<void>;
 }
