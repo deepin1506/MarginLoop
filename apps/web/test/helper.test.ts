@@ -5,7 +5,8 @@ import { isRecording } from "../../server/src/helper/speech";
 import { MAX_SAY } from "../../server/src/helper/say";
 import { TOPICS } from "../../server/src/helper/topics";
 import { factsIn } from "../../server/src/translate";
-import { ALL_TOPICS, pageOf, replyTo, suggestions, type Shop, type Topic } from "../src/helper";
+import { lookUp } from "../../server/src/helper/lookup";
+import { ALL_TOPICS, followUps, isTopic, LOOKUP_TOPICS, lookupReply, pageOf, replyTo, suggestions, type Shop, type Topic } from "../src/helper";
 import { setLang } from "../src/i18n";
 import { findTopic } from "../src/lang/heard";
 import type { Ticket } from "../src/types";
@@ -70,6 +71,74 @@ describe("what a question is about", () => {
     expect(findTopic("show me what commission means")?.open).toBe(false);
   });
 
+  it.each<[string, Topic]>([
+    ["Which area costs me the most?", "area:profit"],
+    ["किस इलाके में सबसे ज़्यादा खर्च होता है?", "area:profit"],
+    ["Which area has the most returns?", "area:returns"],
+    ["किस इलाके में डिलीवरी महंगी है", "area:shipping"],
+    ["Do orders with two pieces earn more?", "size:profit"],
+    ["Which orders lost money?", "worst"],
+    ["किन ऑर्डर पर नुकसान हुआ", "worst"],
+    ["How many orders came back?", "returned"],
+    ["कितने ऑर्डर वापस आए", "returned"],
+    ["How many orders did I get?", "total:orders"],
+    ["कुल कितना कमीशन कटा", "total:commission"],
+    ["What is my total profit?", "total:profit"],
+    ["How much did I pay for delivery in total?", "total:shipping"],
+    ["Tell me about order KGS-2610-002", "order:kgs 2610 002"],
+    ["ऑर्डर नंबर KGS 2610 002 दिखाओ", "order:kgs 2610 002"],
+    ["ऑर्डर नंबर २६१० ००२", "order:2610 002"],
+    ["order OD123456789", "order:od123456789"],
+    ["KGS-2610-002", "order:kgs 2610 002"],
+    ["stop", "bye"],
+    ["बस", "bye"],
+  ])("finds the detail in “%s” → %s", (said, topic) => {
+    expect(findTopic(said)).toEqual({ topic, open: false });
+    expect(isTopic(topic)).toBe(true);
+  });
+
+  it.each<[Topic, string, Topic]>([
+    ["cost:shipping", "Why is that?", "more:shipping"],
+    ["cost:returns", "ऐसा क्यों?", "more:returns"],
+    ["why", "why", "more:why"],
+    ["why", "और बताओ", "more:why"],
+    ["saving", "how is that worked out?", "more:saving"],
+    ["more:shipping", "tell me more", "area:shipping"],
+    ["cost:returns", "in which area?", "area:returns"],
+    ["cost:discount", "where?", "area:profit"],
+    ["area:shipping", "and what about returns?", "area:returns"],
+    ["area:shipping", "और रिटर्न?", "area:returns"],
+    ["total:commission", "and packing?", "total:packaging"],
+    ["why", "what about returns?", "cost:returns"],
+    ["cost:returns", "how many?", "returned"],
+    ["area:profit", "which ones?", "worst"],
+    ["order", "2610 2", "order:2610 2"],
+    ["order:2610 2", "and order 2610 5", "order:2610 5"],
+    ["area:shipping", "What should I do now?", "next"],
+    ["cost:shipping", "yes", "approve"],
+  ])("after %s, understands “%s” as %s", (before, said, topic) => expect(findTopic(said, before)?.topic).toBe(topic));
+
+  it("still understands short questions with nothing before them", () => {
+    expect(findTopic("why?")?.topic).toBe("why");
+    for (const said of ["I had 190 orders in 2026", "why did it fall from 125.04 to 64.25", "profit ₹1,250.50 in 2026"]) expect(findTopic(said)?.topic ?? "", said).not.toMatch(/^order:/);
+    expect(findTopic("50 rupees")).toBeNull();
+  });
+
+  it("asks for advice when a figure alone wouldn't answer, with the nearest figure to fall back on", () => {
+    expect(findTopic("Should I stop giving discounts?")).toEqual({ topic: "cost:discount", open: false, opinion: true });
+    expect(findTopic("क्या मुझे छूट बंद कर देनी चाहिए?")).toMatchObject({ topic: "cost:discount", opinion: true });
+    expect(findTopic("Should I raise my price?")).toBeNull();
+    expect(findTopic("Should I say yes?")).toEqual({ topic: "approve", open: false }); // never up to an AI
+    expect(findTopic("What should I do now?")?.opinion).toBeUndefined();
+  });
+
+  it("understands its own follow-up questions when they're said aloud", () => {
+    for (const lang of ["en", "hi"] as const) {
+      setLang(lang);
+      for (const topic of [...ALL_TOPICS, ...LOOKUP_TOPICS]) for (const f of followUps(topic, shop)) expect(findTopic(f.text, topic)?.topic, `${topic}: ${f.text}`).toBe(f.topic);
+    }
+  });
+
   it("leaves everything else to Gemini", () => {
     for (const said of ["", "???", "cricket score", "मौसम कैसा है", "aaj ka mausam"]) expect(findTopic(said), said).toBeNull();
   });
@@ -81,13 +150,14 @@ describe("what a question is about", () => {
     }
   });
 
-  it("has the same topics as the server", () => expect([...ALL_TOPICS].sort()).toEqual(Object.keys(TOPICS).sort()));
+  it("has the same topics as the server", () => expect([...ALL_TOPICS, ...LOOKUP_TOPICS, "advice"].sort()).toEqual(Object.keys(TOPICS).sort()));
 });
 
 describe("the answers", () => {
   it("only uses amounts that MarginLoop calculated", () => {
-    const { baseline, current, drivers } = shop.analysis;
-    const known = [baseline.profitPerOrder, current.profitPerOrder, current.profitPerOrder - baseline.profitPerOrder, shop.forecast.savingsPerOrder.total, ...drivers.map((d) => d.delta)].map((x) => `₹${Number(Math.abs(x).toFixed(2))}`);
+    const { baseline, current, drivers, breakdowns } = shop.analysis;
+    const damaged = breakdowns.returns.status.segments.find((x) => x.segment === "returned (damaged)")!.currentAvg!;
+    const known = [baseline.profitPerOrder, current.profitPerOrder, current.profitPerOrder - baseline.profitPerOrder, ...Object.values(shop.forecast.savingsPerOrder), ...Object.values(baseline.perOrder), ...Object.values(current.perOrder), damaged, ...drivers.map((d) => d.delta)].map((x) => `₹${Number(Math.abs(x).toFixed(2))}`);
     for (const lang of ["en", "hi"] as const) {
       setLang(lang);
       for (const topic of ALL_TOPICS) {
@@ -116,6 +186,34 @@ describe("the answers", () => {
     expect(lines).toHaveLength(6);
     expect(page).toBe("analyze");
     expect(pageOf("word:goal")).toBeUndefined();
+  });
+});
+
+describe("what was looked up, in words", () => {
+  const say = (topic: string) => lookupReply(JSON.parse(JSON.stringify(lookUp(engine, topic)))).lines;
+
+  it("answers every lookup in both languages, with the same numbers", () => {
+    for (const topic of [...LOOKUP_TOPICS, "order:2610 2", "order:2", "order:9999"]) {
+      setLang("en");
+      const english = say(topic);
+      expect(english.length, topic).toBeGreaterThan(0);
+      expect(english.join(" "), topic).not.toMatch(/undefined|NaN|\{/);
+      setLang("hi");
+      const hindi = say(topic);
+      expect(hindi.join(" "), topic).toMatch(/[\u0900-\u097f]/);
+      const amounts = (lines: string[]) => lines.flatMap(factsIn).filter((f) => f.includes("₹")).sort();
+      expect(amounts(hindi), topic).toEqual(amounts(english));
+    }
+  });
+
+  it("tells the story of one order", () => {
+    const line = engine.cur.lines.find((l) => l.order.orderId === "KGS-2610-002")!;
+    expect(line.profit).toBeLessThan(0);
+    const lines = say("order:2610 2");
+    expect(lines[0]).toBe("Order KGS-2610-002, 1 October 2026. Far away (national), 1 piece.");
+    expect(lines[1]).toBe(`You lost ₹${Math.abs(line.profit).toFixed(2)} on this order.`);
+    expect(lines).toContain("The item came back, and you can sell it again.");
+    expect(lookupReply(lookUp(engine, "order:2")!).orders).toEqual(["KGS-2609-002", "KGS-2610-002"]);
   });
 });
 

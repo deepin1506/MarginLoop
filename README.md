@@ -158,8 +158,12 @@ The Hindi was written by an AI. A Hindi speaker should read it before real selle
 
 The **Ask** button is on every screen. A seller can speak, type or tap a ready question, in English, Hindi or a mix, and hear the answer read aloud.
 
-- **The app writes every answer** ([`helper.ts`](apps/web/src/helper.ts)) from figures it has already calculated. The usual questions are recognised in the browser ([`lang/heard.ts`](apps/web/src/lang/heard.ts)), so they work without Gemini. For other questions, Gemini only picks a topic from a fixed list ([`topics.ts`](apps/server/src/helper/topics.ts)). It never writes the answer or a number.
-- **It can't say yes.** Saying "yes, start the plan" opens nothing and saves nothing. The helper explains that only the seller can decide, on the plan's own screen.
+- **The app answers from its own figures** ([`helper.ts`](apps/web/src/helper.ts)). The usual questions are recognised in the browser ([`lang/heard.ts`](apps/web/src/lang/heard.ts)), so they work without Gemini. For other questions, Gemini picks a topic from a fixed list ([`topics.ts`](apps/server/src/helper/topics.ts)).
+- **Detailed questions.** One order by its number, which area or order size keeps the least, which orders lost money, how many came back, and totals for a month. The server adds these up from the orders ([`lookup.ts`](apps/server/src/helper/lookup.ts)).
+- **Follow-up questions.** "Why is that?", "and returns?" or "in which area?" are understood from what was asked just before.
+- **Advice, without invented numbers.** For questions such as "should I raise my price?", Gemini writes a short suggestion with named blanks, such as `{profit_now}`, and MarginLoop fills them in. [`advice.ts`](apps/server/src/helper/advice.ts) turns away an answer that holds a number of its own, a promise, or a claim that it did something. Gemini gets one more try, and then the seller gets the nearest calculated answer instead. The wording and the choice of blank are still Gemini's, so the chat labels it as advice.
+- **Hands-free.** With **Keep talking** on, the mic opens again after each answer. It stops after a silence, on "stop" or "बस", when the chat closes or the page is hidden, after 15 questions, or after two in a row it couldn't answer.
+- **It can't say yes.** Saying "yes, start the plan" opens nothing and saves nothing. The helper explains that only the seller can decide, on the plan's own screen. It can ask TriageAgent to write a complaint, but filing it takes a yes on the result screen.
 - **It can ask Drilldown.** When a seller asks about one cost, Drilldown looks for the reason, and each step shows as it happens.
 - **Recordings aren't kept.** The mic starts with a tap and stops when the seller stops talking, after 20 seconds at most. The sound goes through the server to Google's speech model with storing turned off, and MarginLoop never saves or logs it. On the free Gemini plan, Google may use it to improve its products, and the note beside the mic says so.
 - **Listen** reads a screen or an answer aloud. With an Azure Speech key it uses one natural Indian voice for English and Hindi ([`say.ts`](apps/server/src/helper/say.ts)). Without the key, without internet, or after 20,000 characters in a day, the device's own voice takes over. Hindi then needs a Hindi voice on the device, and the app says so when there is none. Microsoft gets the words that are read, and says it doesn't store them.
@@ -356,8 +360,9 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | POST | `/api/explain` | `{ question, again }` → `202`. `again` asks for a new answer when there already is one |
 | POST | `/api/translations` | `{ lang, kind, id }` → an AI-written plan, ticket, answer or dispute in that language. It takes no free text |
 | POST | `/api/helper/hear?lang=` | A short WAV recording → `{ text }`. Nothing is kept |
+| POST | `/api/helper/lookup` | `{ topic }`, such as `area:shipping`, `worst` or `order:2610 2` → figures from single orders |
 | POST | `/api/helper/say` | `{ text, lang }` → an MP3, up to 600 characters |
-| POST | `/api/helper/topic` | `{ question }` → `{ topic }`, always one from a fixed list |
+| POST | `/api/helper/topic` | `{ question, lang, before }` → `{ topic }`, always one from a fixed list. For `advice`, also `{ answer, values }` |
 | GET | `/api/agents` | The AI helpers and connected agents, with their last jobs |
 | POST | `/api/agents/check` | Reads each agent's card and tries its key |
 | POST | `/mcp` | The MCP tools above, for other agents. Needs the key when `MCP_API_KEY` is set |

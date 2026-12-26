@@ -208,7 +208,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   // 8. The helper sellers talk or type to.
-  registerHelper(app, deps.helper ?? {});
+  registerHelper(app, (req) => dataset(req).engine, deps.helper ?? {});
 
   // Who works with MarginLoop. The check wakes the other agents, so it's separate from the quick answer.
   const agents = async () => ({

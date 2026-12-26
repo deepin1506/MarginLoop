@@ -156,3 +156,21 @@ export interface AgentsInfo {
     last: LastJob | null;
   }[];
 }
+
+/** What the helper looked up in the orders (apps/server/src/helper/lookup.ts). */
+export interface OrderFact {
+  id: string;
+  date: string;
+  zone: string;
+  qty: number;
+  state: "delivered" | "restockable" | "damaged" | "waiting";
+  profit: number | null;
+  usual: number;
+  costs: { key: ComponentKey; amount: number }[];
+}
+export type Lookup =
+  | { kind: "split"; by: "area" | "size"; of: "profit" | ComponentKey; month: string; groups: { name: string; orders: number; average: number }[] }
+  | { kind: "total"; of: "profit" | "orders" | ComponentKey; months: { label: string; orders: number; pieces: number; amount: number }[] }
+  | { kind: "returned"; months: { label: string; orders: number; returned: number; damaged: number; cost: number }[] }
+  | { kind: "worst"; month: string; orders: number; losing: number; lost: number; worst: OrderFact[] }
+  | { kind: "order"; order: OrderFact | null; matches: string[]; months: string[] };

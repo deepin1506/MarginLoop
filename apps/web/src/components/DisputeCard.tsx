@@ -1,72 +1,26 @@
 // Asks TriageAgent, a separate agent, to dispute overcharged shipping. The seller sees its exact ticket and decides.
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, messageOf } from "../api";
+import { useCallback, useEffect, useState } from "react";
+import { useDispute } from "../dispute";
 import { dateTime, inr } from "../format";
 import { stop, t, tr } from "../i18n";
-import type { Dispute, DisputeView } from "../types";
+import type { Dispute } from "../types";
 import { InMyLanguage } from "./language";
 import { BusyButton, RowBones, Spinner } from "./loading";
 import { useToast } from "./toast";
 import { DataTable } from "./ui";
 
-const working = (d: Dispute | null | undefined) => d?.state === "asking" || d?.state === "filing";
-const MAX_MISSES = 6;
-
 export function DisputeCard({ defaultApprover }: { defaultApprover: string }) {
-  const [view, setView] = useState<DisputeView | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"ask" | "approve" | "reject" | null>(null);
   const [approver, setApprover] = useState(defaultApprover);
-  const following = useRef<AbortController | null>(null);
   const toast = useToast();
-
-  /** Reads the dispute, and keeps asking while TriageAgent works. Picks up again after a refresh. */
-  const follow = useCallback(async (from?: DisputeView) => {
-    following.current?.abort();
-    const stop = (following.current = new AbortController());
-    let v = from;
-    let watched = false;
-    if (v) setView(v);
-    for (let misses = 0; !v || working(v.dispute); ) {
-      try {
-        watched ||= working(v?.dispute);
-        v = await api.get<DisputeView>(`/api/dispute?waitMs=${v ? 20_000 : 0}`, stop.signal);
-        misses = 0;
-        if (stop.signal.aborted) return;
-        setError(null);
-        setView(v);
-      } catch (e) {
-        if (stop.signal.aborted) return;
-        if (!(e instanceof ApiError) || !e.passing || ++misses > MAX_MISSES) return setError(messageOf(e));
-        await new Promise((r) => setTimeout(r, Math.min(1000 * 2 ** misses, 15_000)));
-        if (stop.signal.aborted) return;
-      }
-    }
-    if (watched && location.hash !== "#verify") {
-      const ready = v.dispute?.state === "awaiting_approval";
-      const text = ready ? t("TriageAgent's dispute is ready for you to read.") : v.dispute?.state === "filed" ? t("TriageAgent filed your dispute.") : t("TriageAgent couldn't finish the dispute.");
-      toast.show({ id: "dispute", tone: ready || v.dispute?.state === "filed" ? "ok" : "warn", text, action: { label: t("Go to it"), run: () => void (location.hash = "verify") } });
-    }
+  const finished = useCallback((d: Dispute | null) => {
+    if (location.hash === "#verify") return;
+    const ready = d?.state === "awaiting_approval";
+    const text = ready ? t("TriageAgent's dispute is ready for you to read.") : d?.state === "filed" ? t("TriageAgent filed your dispute.") : t("TriageAgent couldn't finish the dispute.");
+    toast.show({ id: "dispute", tone: ready || d?.state === "filed" ? "ok" : "warn", text, action: { label: t("Go to it"), run: () => void (location.hash = "verify") } });
   }, [toast]);
+  const { view, error, busy, send, retry } = useDispute(finished);
 
-  useEffect(() => {
-    void follow();
-    return () => following.current?.abort();
-  }, [follow]);
-
-  const send = async (what: "ask" | "approve" | "reject", url: string, body?: unknown) => {
-    setBusy(what);
-    setError(null);
-    try {
-      void follow(await api.post<DisputeView>(url, body));
-    } catch (e) {
-      await follow(); // another tab may have decided already, so show where it really is
-      setError(messageOf(e));
-    } finally {
-      setBusy(null);
-    }
-  };
   const ask = () => send("ask", "/api/dispute");
   const decide = (approved: boolean) =>
     send(approved ? "approve" : "reject", "/api/dispute/decision", { approved, proposalHash: view?.dispute?.proposal?.proposal_hash, approvedBy: approver });
@@ -111,7 +65,7 @@ export function DisputeCard({ defaultApprover }: { defaultApprover: string }) {
           </details>
         </>
       )}
-      {error && <p className="badge bad" role="alert">{tr(error)} <button className="link" onClick={() => { setError(null); void follow(); }}>{t("Check again")}</button></p>}
+      {error && <p className="badge bad" role="alert">{tr(error)} <button className="link" onClick={retry}>{t("Check again")}</button></p>}
 
       {view && !d && <div className="dispute-next">{askButton(t("Write my complaint"))}</div>}
 

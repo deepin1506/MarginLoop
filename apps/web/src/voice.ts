@@ -243,8 +243,8 @@ function play(url: string): Promise<boolean> {
   });
 }
 
-/** Reads with the natural voice. Gives back whatever it couldn't read, so the device's own voice can go on from there. */
-async function sayNaturally(text: string, mine: number): Promise<string> {
+/** Reads with the natural voice. Gives back whatever it couldn't read, so the device's own voice can go on from there. Null when it was cut off. */
+async function sayNaturally(text: string, mine: number): Promise<string | null> {
   const lang = currentLang();
   const parts = partsToSay(text);
   const next = (i: number) => (i < parts.length ? soundOf(parts[i]!, lang) : null);
@@ -253,12 +253,12 @@ async function sayNaturally(text: string, mine: number): Promise<string> {
     let url: string | null = null;
     try {
       url = await coming!;
-      if (mine !== turn) return "";
+      if (mine !== turn) return null;
       coming = next(i + 1);
       coming?.catch(() => {}); // it's looked at when its turn comes
-      if (!(await play(url))) return "";
+      if (!(await play(url))) return null;
     } catch {
-      return mine === turn ? parts.slice(i).join("\n") : "";
+      return mine === turn ? parts.slice(i).join("\n") : null;
     } finally {
       if (url) URL.revokeObjectURL(url);
     }
@@ -271,43 +271,83 @@ function hush() {
   if (player && !player.paused) player.pause();
 }
 
-/** Reads a text aloud in the seller's language. Whatever was being read before stops. */
-export async function speak(id: string, text: string): Promise<void> {
+/** Told once: true when everything was read, false when it was stopped. */
+let finished: ((all: boolean) => void) | null = null;
+
+/** Reads a text aloud in the seller's language. Whatever was being read before stops. Resolves to true once all of it was read. */
+export async function speak(id: string, text: string): Promise<boolean> {
   const mine = ++turn;
+  finished?.(false);
+  finished = null;
   hush();
   now(id);
   allowSpeaking();
-  const end = () => {
+  const end = (all: boolean) => {
     if (mine === turn) now(null);
+    return all && mine === turn;
   };
-  let rest = speakable(text);
-  if (natural && navigator.onLine) rest = await sayNaturally(rest, mine);
-  if (mine !== turn) return;
-  if (!rest) return end();
+  let rest: string | null = speakable(text);
+  if (natural && navigator.onLine) {
+    rest = await sayNaturally(rest, mine);
+    if (rest === null) return end(false);
+  }
+  if (mine !== turn) return false;
+  if (!rest) return end(true);
   if (!canSpeak()) {
-    end();
+    end(false);
     throw new VoiceError("This browser can't read aloud.");
   }
   const voice = await voiceFor(currentLang());
-  if (mine !== turn) return;
+  if (mine !== turn) return false;
   if (!voice) {
-    end();
+    end(false);
     throw new VoiceError("This device has no voice for your language, so it can't read this aloud.");
   }
   holding = piecesToSay(rest).map((piece) => Object.assign(new SpeechSynthesisUtterance(piece), { voice, lang: voice.lang, rate: 0.95 }));
-  if (!holding.length) return end();
-  holding.at(-1)!.onend = end;
-  for (const u of holding) {
-    u.onerror = end;
-    speechSynthesis.speak(u);
-  }
+  if (!holding.length) return end(true);
+  return new Promise((resolve) => {
+    finished = resolve;
+    const done = (all: boolean) => {
+      if (mine !== turn) return; // whoever stopped it has said so already
+      finished = null;
+      resolve(end(all));
+    };
+    holding.at(-1)!.onend = () => done(true);
+    for (const u of holding) {
+      u.onerror = () => done(false);
+      speechSynthesis.speak(u);
+    }
+  });
 }
 
 export function stopSpeaking(only?: (id: string) => boolean) {
   if (speaking === null || (only && !only(speaking))) return;
   turn++;
+  finished?.(false);
+  finished = null;
   hush();
   now(null);
+}
+
+/** A short, soft sound that says "your turn", for someone who isn't looking at the screen. */
+export async function chime(): Promise<void> {
+  try {
+    const sounds = new AudioContext();
+    void sounds.resume();
+    const tone = sounds.createOscillator();
+    const volume = sounds.createGain();
+    tone.frequency.value = 660;
+    volume.gain.setValueAtTime(0.0001, sounds.currentTime);
+    volume.gain.exponentialRampToValueAtTime(0.12, sounds.currentTime + 0.03);
+    volume.gain.exponentialRampToValueAtTime(0.0001, sounds.currentTime + 0.18);
+    tone.connect(volume).connect(sounds.destination);
+    tone.start();
+    tone.stop(sounds.currentTime + 0.2);
+    await new Promise((r) => setTimeout(r, 260)); // over before the microphone opens
+    void sounds.close();
+  } catch {
+    /* the button turns red as well */
+  }
 }
 
 /** Which text is being read aloud now. */

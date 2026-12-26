@@ -6,6 +6,8 @@ import { Engine } from "../src/engine";
 import type { HelperDeps } from "../src/helper/routes";
 import { loadConfig } from "../src/config";
 import { azureSay, MAX_SAY } from "../src/helper/say";
+import { factsFor, problemsIn } from "../src/helper/advice";
+import { lookUp, type Lookup } from "../src/helper/lookup";
 import { geminiSpeech, isRecording, MAX_AUDIO_BYTES, MAX_SECONDS } from "../src/helper/speech";
 import { geminiTopic, TOPICS } from "../src/helper/topics";
 import type { GeminiJson } from "../src/llm/gemini-json";
@@ -139,9 +141,10 @@ describe("sorting an unusual question", () => {
   it("only ever answers with a known topic", async () => {
     const seen: string[] = [];
     const gemini = (raw: unknown) => ({ ask: async (r: { prompt: string }) => (seen.push(r.prompt), { raw, model: "m" }) }) as unknown as GeminiJson;
-    expect(await geminiTopic(gemini({ topic: "cost:shipping" }), "sys")("courier is eating my money")).toBe("cost:shipping");
+    const q = (question: string) => ({ question, lang: "en" as const, before: [], facts: {} });
+    expect(await geminiTopic(gemini({ topic: "cost:shipping", answer: "ignored" }), "sys")(q("courier is eating my money"))).toEqual({ topic: "cost:shipping" });
     expect(seen[0]).toContain('"courier is eating my money"');
-    for (const odd of [{ topic: "approve_ticket" }, { topic: "constructor" }, { topic: 5 }, null, {}]) expect(await geminiTopic(gemini(odd), "sys")("x")).toBe("none");
+    for (const odd of [{ topic: "approve_ticket" }, { topic: "constructor" }, { topic: 5 }, null, {}]) expect(await geminiTopic(gemini(odd), "sys")(q("x"))).toEqual({ topic: "none" });
     expect(Object.keys(TOPICS)).toContain("none");
   });
 
@@ -153,7 +156,7 @@ describe("sorting an unusual question", () => {
 
   it("can't approve, whatever is asked", async () => {
     const store = new MemoryStore();
-    const app = await buildApp({ engine, store, drafter: new FakeDrafter(), helper: { transcribe: async () => "yes, approve the plan", findTopic: async () => "approve" } });
+    const app = await buildApp({ engine, store, drafter: new FakeDrafter(), helper: { transcribe: async () => "yes, approve the plan", findTopic: async () => ({ topic: "approve" }) } });
     await app.inject({ method: "POST", url: "/api/proposals" });
     await hear(app, recording());
     await ask(app, { question: "yes, approve the plan" });
@@ -228,5 +231,110 @@ describe("reading aloud with a natural voice (stubbed fetch)", () => {
     expect(() => loadConfig({ AZURE_SPEECH_KEY: "k" })).toThrow("both");
     expect(() => loadConfig({ AZURE_SPEECH_KEY: "k", AZURE_SPEECH_REGION: "evil.example/x" })).toThrow("region name");
     expect(loadConfig({ AZURE_SPEECH_KEY: "k", AZURE_SPEECH_REGION: "centralindia" }).azureVoice).toMatchObject({ key: "k", region: "centralindia" });
+  });
+});
+
+describe("looking things up", () => {
+  const { base, cur } = engine;
+  const get = <K extends Lookup["kind"]>(topic: string, kind: K) => {
+    const found = lookUp(engine, topic);
+    expect(found?.kind).toBe(kind);
+    return found as Extract<Lookup, { kind: K }>;
+  };
+
+  it("adds up to the figures on the problem screen", () => {
+    for (const topic of ["area:profit", "size:profit"]) {
+      const { groups } = get(topic, "split");
+      expect(groups.reduce((a, g) => a + g.orders, 0)).toBe(cur.settledOrders);
+      expect(groups.reduce((a, g) => a + g.orders * g.average, 0) / cur.settledOrders).toBeCloseTo(cur.profitPerOrder, 6);
+      expect([...groups].sort((a, b) => a.average - b.average)).toEqual(groups); // the worst comes first
+    }
+    const costly = get("area:shipping", "split").groups;
+    expect(costly[0]!.average).toBeGreaterThan(costly.at(-1)!.average);
+    const total = get("total:profit", "total").months;
+    expect(total.map((m) => m.amount)).toEqual([expect.closeTo(base.totalProfit, 6), expect.closeTo(cur.totalProfit, 6)]);
+    expect(total.map((m) => m.orders)).toEqual([120, 190]);
+    const shipping = get("total:shipping", "total").months;
+    expect(shipping[1]!.amount).toBeCloseTo(cur.totals.shipping, 6);
+    const back = get("returned", "returned").months;
+    expect(back[1]!.returned).toBe(cur.lines.filter((l) => l.settlement.status === "returned").length);
+    expect(back[1]!.cost).toBeCloseTo(cur.totals.returns, 6); // only orders that came back cost anything here
+  });
+
+  it("finds the orders that lost money, the worst first", () => {
+    const w = get("worst", "worst");
+    const losing = cur.lines.filter((l) => l.profit < 0);
+    expect(w.losing).toBe(losing.length);
+    expect(w.lost).toBeCloseTo(-losing.reduce((a, l) => a + l.profit, 0), 6);
+    expect(w.worst[0]!.profit).toBe(Math.min(...cur.lines.map((l) => l.profit)));
+  });
+
+  it("finds one order from the way people say its number", () => {
+    const one = (asked: string) => get(`order:${asked}`, "order");
+    for (const asked of ["KGS-2610-002", "kgs 2610 002", "kgs2610002", "2610 2", "2610002"]) expect(one(asked).order?.id, asked).toBe("KGS-2610-002");
+    const o = one("2610 2").order!;
+    expect(o).toMatchObject({ zone: "national", qty: 1, state: "restockable" });
+    expect(o.profit).toBe(cur.lines.find((l) => l.order.orderId === o.id)!.profit);
+    expect(o.costs.length).toBeLessThanOrEqual(3);
+    expect(one("2")).toMatchObject({ order: null, matches: ["KGS-2609-002", "KGS-2610-002"] });
+    for (const none of ["9999", "kgs", "...", "-"]) expect(one(none), none).toMatchObject({ order: null });
+    expect(one("9999").matches).toEqual([]);
+    expect(one("kgs").matches).toEqual([]);
+  });
+
+  it("answers signed-in visitors, and nothing it doesn't know", async () => {
+    const post = (app: Awaited<ReturnType<typeof start>>, topic: unknown) => app.inject({ method: "POST", url: "/api/helper/lookup", payload: { topic } });
+    const app = await start();
+    expect((await post(app, "worst")).json().kind).toBe("worst");
+    for (const bad of ["", "why", "area:", "area:constructor", "total:zone", "order:", 5, `order:${"1".repeat(90)}`]) expect((await post(app, bad)).statusCode, String(bad)).toBe(400);
+    expect((await post(await start({}, { passcode: "a-long-test-passcode" }), "worst")).statusCode).toBe(401);
+  });
+});
+
+describe("advice that Gemini writes", () => {
+  const facts = factsFor(engine);
+  const good = "You could try a slightly higher price on a few orders first. You keep {profit_now} on each order now, and it was {profit_before}.";
+  const goodHindi = "पहले कुछ ऑर्डर पर थोड़ी ज़्यादा कीमत आज़माकर देखें। अभी हर ऑर्डर पर {profit_now} बचता है, पहले {profit_before} बचता था।";
+
+  it("lets through words with blanks, and keeps out numbers, promises and claims", () => {
+    expect(problemsIn(good, facts, "en")).toEqual([]);
+    expect(problemsIn(goodHindi, facts, "hi")).toEqual([]);
+    expect(problemsIn("Try it with the two-week test before you change every order.", facts, "en")).toEqual([]);
+    for (const bad of [
+      "Raise your price by ₹20 and see.", "Raise your price by 20 and see how it goes.", "Raise it by twenty rupees and see.", "You could earn double with this.",
+      "Raise it a little. You keep {profit_tomorrow} now.", "Raise it a little. You keep {profit now} now.", "This will increase your profit a lot.", "A higher price is guaranteed to help.",
+      "I have started the plan for you already.", "I'll change your price for you today.", "See https://example.com for more on prices.", goodHindi, "", 5, null, "a ".repeat(500),
+    ]) expect(problemsIn(bad, facts, "en"), String(bad)).not.toEqual([]);
+    for (const bad of [good, "कीमत बीस रुपये बढ़ाकर देखिए, फ़ायदा होगा।", "कीमत २० बढ़ाकर देखिए, शायद फ़ायदा हो।", "इससे फ़ायदा पक्का है, आज ही बदल दीजिए।", "मैंने आपका प्लान शुरू कर दिया है।"]) expect(problemsIn(bad, facts, "hi"), bad).not.toEqual([]);
+  });
+
+  it("only offers figures MarginLoop calculated", () => {
+    expect(facts.profit_now!.value).toBe("₹64.25");
+    expect(facts.profit_change).toEqual({ about: "how much profit on one order FELL", value: "₹60.80" });
+    expect(facts.saving_per_order!.value).toBe("₹38.30");
+    for (const [key, f] of Object.entries(facts)) expect(f.value, key).not.toMatch(/NaN|undefined|Infinity/);
+  });
+
+  it("asks once more when an answer can't be shown, then gives up", async () => {
+    const prompts: string[] = [];
+    const gemini = (...answers: string[]) => ({ ask: async (r: { prompt: string }) => (prompts.push(r.prompt), { raw: { topic: "advice", answer: answers.shift() }, model: "m" }) }) as unknown as GeminiJson;
+    const asked = { question: "Should I raise my price?", lang: "en" as const, before: [{ said: "Why did my profit fall?", topic: "why" }], facts };
+    expect(await geminiTopic(gemini("Raise it by ₹20 today.", good), "sys")(asked)).toEqual({ topic: "advice", answer: good, values: { profit_now: "₹64.25", profit_before: "₹125.04" } });
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain("Why did my profit fall?");
+    expect(prompts[1]).toContain("Don't write any digit");
+    expect(await geminiTopic(gemini("Raise it by ₹20.", "Raise it by ₹30."), "sys")(asked)).toEqual({ topic: "none" });
+    let time = 0;
+    prompts.length = 0;
+    await geminiTopic(gemini("Raise it by ₹20.", good), "sys", () => (time += 20_000))(asked); // too late for another try
+    expect(prompts).toHaveLength(1);
+  });
+
+  it("passes on what was asked before, but nothing it can't recognise", async () => {
+    const findTopic = vi.fn(async () => ({ topic: "none" }));
+    const app = await start({ findTopic });
+    const before = [{ said: "old", topic: "why" }, { said: "x", topic: "bad" }, { said: "order 2610 2", topic: "order:2610 2" }, 5, { said: "why?", topic: "cost:returns" }];
+    await app.inject({ method: "POST", url: "/api/helper/topic", payload: { question: "and that?", lang: "hi", before } });
+    expect(findTopic).toHaveBeenCalledWith(expect.objectContaining({ question: "and that?", lang: "hi", before: [{ said: "order 2610 2", topic: "order" }, { said: "why?", topic: "cost:returns" }] }));
   });
 });
