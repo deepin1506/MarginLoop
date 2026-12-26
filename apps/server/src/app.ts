@@ -11,6 +11,7 @@ import type { Critic } from "./critic/critic";
 import { DraftJobs, MAX_WAIT_MS } from "./draft-jobs";
 import type { Drafter, TicketDraft } from "./drafter/types";
 import type { Engine } from "./engine";
+import { HEAR_ROUTE, registerHelper, type HelperDeps } from "./helper/routes";
 import { registerMcp, type McpHttpOptions } from "./mcp/http";
 import type { Store } from "./store/types";
 import { isTranslationLang, Translations, type TranslateSentences } from "./translate";
@@ -32,6 +33,7 @@ export interface AppDeps {
   triageAgent?: A2AAgent; // prepares disputes, over A2A. Not connected when unset
   drilldown?: A2AAgent; // explains why a figure moved, over A2A. Not connected when unset
   translate?: TranslateSentences; // puts AI-written text into the seller's language. It stays in English when unset
+  helper?: HelperDeps; // hears spoken questions and sorts unusual ones. Typing and the usual questions work without it
   disputes?: Pick<DisputeOptions, "pollMs" | "giveUpMs">; // shorter waits for other agents, for tests
   logger?: boolean;
   now?: () => Date;
@@ -65,10 +67,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return found;
   };
 
-  app.setErrorHandler((err, _req, reply) => {
+  app.setErrorHandler((err, req, reply) => {
     if (err instanceof HttpError) return reply.status(err.status).send({ error: err.message, details: err.details });
     if (err instanceof DataError) return reply.status(422).send({ error: err.message, details: err.issues });
-    if ((err as { code?: string }).code === "FST_ERR_CTP_BODY_TOO_LARGE") return reply.status(413).send({ error: "That file is over 5 MB. Export one month at a time." });
+    if ((err as { code?: string }).code === "FST_ERR_CTP_BODY_TOO_LARGE") {
+      return reply.status(413).send({ error: req.routeOptions.url === HEAR_ROUTE ? "That recording is too long. Ask in a few words." : "That file is over 5 MB. Export one month at a time." });
+    }
     const status = (err as { statusCode?: number }).statusCode ?? 500;
     if (status >= 500) app.log.error(err);
     return reply.status(status).send({ error: status >= 500 ? "Internal error" : (err as Error).message });
@@ -82,6 +86,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     store: deps.store.kind,
     drafter: demo.workflow.drafterInfo,
     seller: engine.ds.seller.name,
+    voice: deps.helper?.transcribe !== undefined,
   }));
 
   app.get("/api/dataset", async (req) => {
@@ -200,6 +205,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!isTranslationLang(lang)) throw new HttpError(400, "MarginLoop doesn't have that language yet.");
     return { items: await translations.translate((await aiTexts(req, kind, String(id ?? ""))).filter((x) => x.trim()), lang) };
   });
+
+  // 8. The helper sellers talk or type to.
+  registerHelper(app, deps.helper ?? {});
 
   // Who works with MarginLoop. The check wakes the other agents, so it's separate from the quick answer.
   const agents = async () => ({

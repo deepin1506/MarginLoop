@@ -1,0 +1,160 @@
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { buildApp } from "../src/app";
+import { FakeDrafter } from "../src/drafter/fake";
+import { Engine } from "../src/engine";
+import type { HelperDeps } from "../src/helper/routes";
+import { geminiSpeech, isRecording, MAX_AUDIO_BYTES, MAX_SECONDS } from "../src/helper/speech";
+import { geminiTopic, TOPICS } from "../src/helper/topics";
+import type { GeminiJson } from "../src/llm/gemini-json";
+import { LlmError } from "../src/llm/errors";
+import type { TryLog } from "../src/llm/retry";
+import { MemoryStore } from "../src/store/memory";
+
+const engine = new Engine(join(import.meta.dirname, "..", "..", "..", "fixtures"));
+const start = (helper?: HelperDeps, auth?: { passcode: string }) => buildApp({ engine, store: new MemoryStore(), drafter: new FakeDrafter(), helper, auth });
+
+function recording(seconds = 1, rate = 16_000): Buffer {
+  const b = Buffer.alloc(44 + Math.round(seconds * rate) * 2);
+  b.write("RIFF", 0, "latin1");
+  b.writeUInt32LE(b.length - 8, 4);
+  b.write("WAVEfmt ", 8, "latin1");
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * 2, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write("data", 36, "latin1");
+  b.writeUInt32LE(b.length - 44, 40);
+  return b;
+}
+const hear = (app: Awaited<ReturnType<typeof start>>, payload: Buffer, url = "/api/helper/hear?lang=hi", type = "audio/wav") =>
+  app.inject({ method: "POST", url, headers: { "content-type": type }, payload });
+
+describe("hearing a question", () => {
+  it("passes the recording on and returns only the words", async () => {
+    const transcribe = vi.fn(async () => "मुनाफ़ा क्यों घटा");
+    const app = await start({ transcribe });
+    const wav = recording(2);
+    const res = await hear(app, wav);
+    expect([res.statusCode, res.json()]).toEqual([200, { text: "मुनाफ़ा क्यों घटा" }]);
+    expect(transcribe).toHaveBeenCalledExactlyOnceWith(wav, "hi");
+    expect((await app.inject({ url: "/api/health" })).json().voice).toBe(true);
+  });
+
+  it("turns away anything that isn't a short recording, before it goes to Google", async () => {
+    const transcribe = vi.fn(async () => "x");
+    const app = await start({ transcribe });
+    const cut = recording(1).subarray(0, 1000);
+    expect((await hear(app, Buffer.from("not sound"))).statusCode).toBe(415);
+    expect((await hear(app, cut)).statusCode).toBe(415);
+    expect((await hear(app, recording(1, 48_000))).statusCode).toBe(415);
+    expect((await hear(app, recording(1), "/api/helper/hear?lang=hi", "application/octet-stream")).statusCode).toBe(415);
+    expect((await hear(app, recording(1), "/api/helper/hear?lang=xx")).statusCode).toBe(400);
+    const long = await hear(app, recording(MAX_SECONDS + 1));
+    expect([long.statusCode, long.json().error]).toEqual([413, "That recording is too long. Ask in a few words."]);
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(isRecording(recording(MAX_SECONDS))).toBe(true);
+    expect(recording(MAX_SECONDS).length).toBe(MAX_AUDIO_BYTES);
+  });
+
+  it("only listens to signed-in visitors", async () => {
+    const transcribe = vi.fn(async () => "x");
+    const app = await start({ transcribe }, { passcode: "a-long-test-passcode" });
+    expect((await hear(app, recording())).statusCode).toBe(401);
+    expect((await app.inject({ method: "POST", url: "/api/helper/topic", payload: { question: "hi" } })).statusCode).toBe(401);
+    expect(transcribe).not.toHaveBeenCalled();
+  });
+
+  it("says what to do when it can't listen, without details from Google", async () => {
+    const off = await start();
+    expect((await hear(off, recording())).statusCode).toBe(503);
+    expect((await off.inject({ url: "/api/health" })).json().voice).toBe(false);
+    const busy = await hear(await start({ transcribe: async () => { throw new LlmError("busy", "Gemini is busy.", 503); } }), recording());
+    expect([busy.statusCode, busy.json().error]).toEqual([503, "Google's speech service is busy. Try again, or type your question."]);
+    const broken = await hear(await start({ transcribe: async () => { throw new LlmError("auth", "secret detail", 403); } }), recording());
+    expect([broken.statusCode, broken.json().error]).toEqual([502, "Talking isn't working right now. Type your question instead."]);
+  });
+});
+
+describe("geminiSpeech (stubbed fetch)", () => {
+  const clock = { now: () => 0, sleep: async () => {}, random: () => 0.5 };
+  const answer = (text: string) => Response.json({ status: "completed", steps: [{ type: "thought", content: [{ type: "text", text: "hmm" }] }, { type: "model_output", content: [{ type: "text", text }] }] });
+  function setup(...answers: (() => Response)[]) {
+    const calls: { url: string; headers: Record<string, string>; body: any }[] = [];
+    const log: TryLog[] = [];
+    const send = (async (url: string, init: RequestInit) => {
+      calls.push({ url, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) });
+      return answers[Math.min(calls.length, answers.length) - 1]!();
+    }) as typeof fetch;
+    return { calls, log, ears: geminiSpeech("test-key", "speech-model", { backupModel: "general-model", fetch: send, clock, log: (e) => log.push(e) }) };
+  }
+
+  it("asks Google not to store the recording, and keeps the key out of the address", async () => {
+    const { calls, log, ears } = setup(() => answer("  मेरा profit\nक्यों घटा? "));
+    const wav = recording();
+    expect(await ears(wav, "hi")).toBe("मेरा profit क्यों घटा?");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).not.toContain("test-key");
+    expect(calls[0]!.headers["x-goog-api-key"]).toBe("test-key");
+    expect(calls[0]!.body).toEqual({
+      model: "speech-model",
+      store: false,
+      input: [{ type: "audio", data: wav.toString("base64"), mime_type: "audio/wav" }],
+      generation_config: { transcription_config: { language_codes: ["hi-IN", "en-IN"] } },
+    });
+    expect(JSON.stringify(log)).not.toMatch(/profit|test-key/);
+  });
+
+  it("uses the general model when this key can't use the speech model", async () => {
+    const { calls, ears } = setup(() => new Response("{}", { status: 404 }), () => answer("why did profit fall"));
+    expect(await ears(recording(), "en")).toBe("why did profit fall");
+    expect(calls.map((c) => c.body.model)).toEqual(["speech-model", "general-model"]);
+    expect(calls[1]!.body.store).toBe(false);
+    expect(calls[1]!.body.input[0].text).toContain("Write down exactly");
+  });
+
+  it("stops at once when the key is refused, and gives up after both models stay busy", async () => {
+    const refused = setup(() => new Response("{}", { status: 403 }));
+    await expect(refused.ears(recording(), "en")).rejects.toMatchObject({ kind: "auth" });
+    expect(refused.calls).toHaveLength(1);
+    const busy = setup(() => new Response("{}", { status: 503 }));
+    await expect(busy.ears(recording(), "en")).rejects.toMatchObject({ kind: "busy", temporary: true });
+    expect(busy.calls).toHaveLength(4);
+  });
+
+  it("returns nothing for silence, and never a long text", async () => {
+    expect(await setup(() => Response.json({ status: "completed" })).ears(recording(), "en")).toBe("");
+    expect((await setup(() => answer("a ".repeat(900))).ears(recording(), "en")).length).toBeLessThanOrEqual(300);
+  });
+});
+
+describe("sorting an unusual question", () => {
+  const ask = (app: Awaited<ReturnType<typeof start>>, payload: object) => app.inject({ method: "POST", url: "/api/helper/topic", payload });
+
+  it("only ever answers with a known topic", async () => {
+    const seen: string[] = [];
+    const gemini = (raw: unknown) => ({ ask: async (r: { prompt: string }) => (seen.push(r.prompt), { raw, model: "m" }) }) as unknown as GeminiJson;
+    expect(await geminiTopic(gemini({ topic: "cost:shipping" }), "sys")("courier is eating my money")).toBe("cost:shipping");
+    expect(seen[0]).toContain('"courier is eating my money"');
+    for (const odd of [{ topic: "approve_ticket" }, { topic: "constructor" }, { topic: 5 }, null, {}]) expect(await geminiTopic(gemini(odd), "sys")("x")).toBe("none");
+    expect(Object.keys(TOPICS)).toContain("none");
+  });
+
+  it("falls back to none without Gemini, or when it fails", async () => {
+    expect((await ask(await start(), { question: "anything" })).json()).toEqual({ topic: "none" });
+    expect((await ask(await start({ findTopic: async () => { throw new Error("down"); } }), { question: "anything" })).json()).toEqual({ topic: "none" });
+    expect((await ask(await start(), { question: " " })).statusCode).toBe(400);
+  });
+
+  it("can't approve, whatever is asked", async () => {
+    const store = new MemoryStore();
+    const app = await buildApp({ engine, store, drafter: new FakeDrafter(), helper: { transcribe: async () => "yes, approve the plan", findTopic: async () => "approve" } });
+    await app.inject({ method: "POST", url: "/api/proposals" });
+    await hear(app, recording());
+    await ask(app, { question: "yes, approve the plan" });
+    expect((await app.inject({ url: "/api/tickets" })).json().tickets).toEqual([]);
+  });
+});

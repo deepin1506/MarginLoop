@@ -90,6 +90,8 @@ export interface Health {
   store: string;
   drafter: { kind: "gemini" | "fake"; model: string };
   seller: string;
+  /** Whether this copy can turn speech into text. */
+  voice?: boolean;
 }
 
 export interface DisputeRequest {

@@ -96,4 +96,5 @@ export const api = {
   get: <T>(url: string, signal?: AbortSignal) => send<T>("GET", url, {}, undefined, signal),
   post: <T>(url: string, body: unknown = {}, signal?: AbortSignal) => send<T>("POST", url, { "content-type": "application/json" }, JSON.stringify(body), signal),
   upload: <T>(url: string, file: File) => send<T>("POST", url, { "content-type": "application/octet-stream", "x-file-name": encodeURIComponent(file.name) }, file),
+  sound: <T>(url: string, wav: ArrayBuffer) => send<T>("POST", url, { "content-type": "audio/wav" }, wav),
 };

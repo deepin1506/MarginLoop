@@ -8,6 +8,9 @@ import { GeminiDrafter } from "./drafter/gemini";
 import { loadPrompt, loadSystemInstruction } from "./drafter/prompt";
 import type { Drafter } from "./drafter/types";
 import { Engine } from "./engine";
+import type { HelperDeps } from "./helper/routes";
+import { geminiSpeech } from "./helper/speech";
+import { geminiTopic } from "./helper/topics";
 import { GeminiJson, type GeminiOptions } from "./llm/gemini-json";
 import { TICKET_MAX_TRIES, TICKET_PER_TRY_MS, type TryLog } from "./llm/retry";
 import { createFirestoreStore } from "./store/firestore";
@@ -48,6 +51,15 @@ function makeTranslate(cfg: Config): TranslateSentences | undefined {
   return key ? geminiSentences(quickGemini(cfg, key), loadPrompt(cfg.promptsDir, "translate.system.md")) : undefined;
 }
 
+function makeHelper(cfg: Config): HelperDeps {
+  const key = geminiKey(cfg);
+  if (!key) return {};
+  return {
+    transcribe: cfg.speechModel ? geminiSpeech(key, cfg.speechModel, { backupModel: cfg.geminiModel, log: logTry }) : undefined,
+    findTopic: geminiTopic(quickGemini(cfg, key), loadPrompt(cfg.promptsDir, "helper-topic.system.md")),
+  };
+}
+
 function makeDrafter(cfg: Config): Drafter {
   const key = geminiKey(cfg);
   if (!key) return new FakeDrafter();
@@ -69,6 +81,7 @@ const app = await buildApp({
   critic: makeCritic(cfg),
   mapper: makeMapper(cfg),
   translate: makeTranslate(cfg),
+  helper: makeHelper(cfg),
   triageAgent: cfg.triageAgent && new A2AAgent({ name: "TriageAgent", ...cfg.triageAgent }),
   // Its host needs about a minute to wake it up, so it gets a little longer than the others.
   drilldown: cfg.drilldown && new A2AAgent({ name: "Drilldown", ...cfg.drilldown, wakeMs: 110_000 }),

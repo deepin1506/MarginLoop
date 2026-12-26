@@ -1,72 +1,28 @@
 // Asks Drilldown, a separate agent, why a figure moved. MarginLoop checks every number before it shows the answer.
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, messageOf } from "../api";
-import type { ComponentKey, DimensionKey, Explanation, ExplanationsView } from "../types";
+import { useCallback, useEffect, useState } from "react";
+import { useExplain } from "../explain";
+import type { ComponentKey, DimensionKey, Explanation } from "../types";
 import { clockTime } from "../format";
 import { t, tr } from "../i18n";
 import { InMyLanguage } from "./language";
 import { RowBones, Spinner } from "./loading";
 import { useToast } from "./toast";
 
-const MAX_MISSES = 6;
-/** Short, so each new step shows up soon after it happens. */
-const WAIT_MS = 1500;
 const SPLIT: Record<DimensionKey, string> = { zone: "See the split by shipping zone", qty: "See the split by units per order", status: "See the split by order outcome", box: "See the split by box" };
 
-const busy = (v: ExplanationsView | undefined) => v?.questions.some((q) => q.explanation?.state === "asking") ?? false;
-
 export function ExplainCard({ onLook }: { onLook: (component: ComponentKey, split: DimensionKey) => void }) {
-  const [view, setView] = useState<ExplanationsView | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState<string | null>(null);
-  const following = useRef<AbortController | null>(null);
   const toast = useToast();
-
-  /** Reads where every question stands, and keeps reading while Drilldown works. Picks up again after a refresh. */
-  const follow = useCallback(async (from?: ExplanationsView) => {
-    following.current?.abort();
-    const stop = (following.current = new AbortController());
-    let v = from;
-    if (v) setView(v);
-    let watched = busy(v);
-    for (let misses = 0; !v || busy(v); ) {
-      try {
-        v = await api.get<ExplanationsView>(`/api/explain?waitMs=${v ? WAIT_MS : 0}`, stop.signal);
-        if (stop.signal.aborted) return;
-        misses = 0;
-        watched ||= busy(v);
-        setError(null);
-        setView(v);
-      } catch (e) {
-        if (stop.signal.aborted) return;
-        if (!(e instanceof ApiError) || !e.passing || ++misses > MAX_MISSES) return setError(messageOf(e));
-        await new Promise((r) => setTimeout(r, Math.min(1000 * 2 ** misses, 15_000)));
-        if (stop.signal.aborted) return;
-      }
-    }
-    if (watched && location.hash && location.hash !== "#analyze") {
+  const finished = useCallback(() => {
+    if (location.hash && location.hash !== "#analyze") {
       toast.show({ id: "explain", tone: "info", text: t("Drilldown has finished with your question."), action: { label: t("Go to it"), run: () => void (location.hash = "analyze") } });
     }
   }, [toast]);
-
-  useEffect(() => {
-    void follow();
-    return () => following.current?.abort();
-  }, [follow]);
-
-  const ask = async (question: string, again = false) => {
+  const { view, error, sending, ask: send, retry } = useExplain(finished);
+  const ask = (question: string, again = false) => {
     setPicked(question);
-    setSending(question);
-    setError(null);
-    try {
-      void follow(await api.post<ExplanationsView>("/api/explain", { question, again }));
-    } catch (e) {
-      setError(messageOf(e));
-    } finally {
-      setSending(null);
-    }
+    return send(question, again);
   };
 
   // Without a choice, the question that was asked last.
@@ -97,7 +53,7 @@ export function ExplainCard({ onLook }: { onLook: (component: ComponentKey, spli
         </div>
       )}
       {view && !view.connected && <p className="badge info">{t("Drilldown isn't connected yet, so it can't answer.")} <a href="#agents">{t("See your helpers")}</a></p>}
-      {error && <p className="badge bad" role="alert">{tr(error)} <button className="link" onClick={() => { setError(null); void follow(); }}>{t("Check again")}</button></p>}
+      {error && <p className="badge bad" role="alert">{tr(error)} <button className="link" onClick={retry}>{t("Check again")}</button></p>}
 
       {x?.state === "asking" && <Live x={x} />}
       {open && x?.state === "done" && x.result && (
@@ -137,7 +93,7 @@ export function ExplainCard({ onLook }: { onLook: (component: ComponentKey, spli
   );
 }
 
-function Live({ x }: { x: Explanation }) {
+export function Live({ x }: { x: Explanation }) {
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => tick((n) => n + 1), 1000);
@@ -155,7 +111,7 @@ function Live({ x }: { x: Explanation }) {
   );
 }
 
-function Steps({ x, live = false }: { x: Explanation; live?: boolean }) {
+export function Steps({ x, live = false }: { x: Explanation; live?: boolean }) {
   return (
     <ol className="live-steps">
       {x.steps.map((s, i) => {

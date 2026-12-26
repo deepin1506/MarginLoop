@@ -18,6 +18,7 @@ export interface Config {
   geminiBackupModel?: string;
   geminiThinking: Thinking;
   criticModel?: string;
+  speechModel?: string;
   mcp: { allowedHosts: string[]; apiKey?: string };
   passcode?: string;
   /** The agent that prepares disputes. Off unless both are set. */
@@ -58,6 +59,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     geminiThinking: thinking,
     // Reads the wording of drafts Gemini wrote. Empty turns the second check off.
     criticModel: (env.GEMINI_CRITIC_MODEL ?? "gemini-decision-2") || undefined,
+    // Writes down what sellers say to the helper. Empty turns talking off, and typing still works.
+    speechModel: (env.GEMINI_SPEECH_MODEL ?? "gemini-3.5-transcribe") || undefined,
     mcp: {
       // Hostnames that may call /mcp besides localhost, e.g. the Cloud Run hostname. Comma-separated.
       allowedHosts: (env.MCP_ALLOWED_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),

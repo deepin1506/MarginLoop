@@ -35,7 +35,7 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 286 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi) |
+| `npm test` | 361 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
@@ -153,6 +153,18 @@ The whole app works in English and Hindi. A seller can switch at any time, even 
 - **What gets saved doesn't change.** The seller approves the exact English draft, and the screen says so, with a button to read it.
 
 The Hindi was written by an AI. A Hindi speaker should read it before real sellers use it.
+
+## Ask by voice
+
+The **Ask** button is on every screen. A seller can speak, type or tap a ready question, in English, Hindi or a mix, and hear the answer read aloud.
+
+- **The app writes every answer** ([`helper.ts`](apps/web/src/helper.ts)) from figures it has already calculated. The usual questions are recognised in the browser ([`lang/heard.ts`](apps/web/src/lang/heard.ts)), so they work without Gemini. For other questions, Gemini only picks a topic from a fixed list ([`topics.ts`](apps/server/src/helper/topics.ts)). It never writes the answer or a number.
+- **It can't say yes.** Saying "yes, start the plan" opens nothing and saves nothing. The helper explains that only the seller can decide, on the plan's own screen.
+- **It can ask Drilldown.** When a seller asks about one cost, Drilldown looks for the reason, and each step shows as it happens.
+- **Recordings aren't kept.** The mic starts with a tap and stops when the seller stops talking, after 20 seconds at most. The sound goes through the server to Google's speech model with storing turned off, and MarginLoop never saves or logs it. On the free Gemini plan, Google may use it to improve its products, and the note beside the mic says so.
+- **Listen** reads a screen or an answer aloud with the device's own voice. Hindi needs a Hindi voice on the device, and the app says so when there is none.
+
+Browsers allow the mic only on `https` addresses and on `localhost`. Without `GEMINI_API_KEY`, typing and reading aloud still work.
 
 ## Agents that work together
 
@@ -287,6 +299,7 @@ The receipt is a fingerprint, **not a signature**. The proof is that MarginLoop 
    | `GEMINI_BACKUP_MODEL` | `gemini-4-hydrogen` | Tried first for matching columns and translating, and next for tickets. Empty turns it off |
    | `GEMINI_THINKING` | `low` | Gemini 4 thinks at `high` by default, which is slow. Code checks every figure, so `low` is enough |
    | `GEMINI_CRITIC_MODEL` | `gemini-decision-2` | Reads the wording of each draft Gemini writes. Empty turns the second check off |
+   | `GEMINI_SPEECH_MODEL` | `gemini-3.5-transcribe` | Writes down what sellers say. `GEMINI_MODEL` steps in when it can't be used. Empty turns talking off |
 3. **Refine the prompt in AI Studio.** Paste [`prompts/ticket-draft.system.md`](prompts/ticket-draft.system.md) as the system instruction. Paste the JSON schema from [`drafter/types.ts`](apps/server/src/drafter/types.ts) (`TICKET_DRAFT_JSON_SCHEMA`) as structured output. Use the evidence JSON from any proposal (`GET /api/proposals/:id` → `evidence`) as the user turn. Iterate, then paste the improved instruction back into the `.md` file. The server loads it at startup.
 
 The automated checks never call Gemini. They use `FakeDrafter` and a stubbed SDK client ([`test/gemini.test.ts`](apps/server/test/gemini.test.ts)).
@@ -340,6 +353,8 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | GET | `/api/explain?waitMs=` | The questions for Drilldown and where each one stands. Waits up to `waitMs` while it works |
 | POST | `/api/explain` | `{ question, again }` → `202`. `again` asks for a new answer when there already is one |
 | POST | `/api/translations` | `{ lang, kind, id }` → an AI-written plan, ticket, answer or dispute in that language. It takes no free text |
+| POST | `/api/helper/hear?lang=` | A short WAV recording → `{ text }`. Nothing is kept |
+| POST | `/api/helper/topic` | `{ question }` → `{ topic }`, always one from a fixed list |
 | GET | `/api/agents` | The AI helpers and connected agents, with their last jobs |
 | POST | `/api/agents/check` | Reads each agent's card and tries its key |
 | POST | `/mcp` | The MCP tools above, for other agents. Needs the key when `MCP_API_KEY` is set |

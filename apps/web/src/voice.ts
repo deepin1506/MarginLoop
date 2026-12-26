@@ -1,0 +1,235 @@
+// The microphone and reading aloud. Recording starts only from a tap, and stops by itself when the seller stops talking.
+
+import { useSyncExternalStore } from "react";
+import { currentLang, t } from "./i18n";
+
+/** Gemini's speech model takes this everywhere, while browsers each record their own format. */
+export const RATE = 16_000;
+export const MAX_SECONDS = 20;
+
+/** One channel of sound at 16,000 samples a second. Averages the samples in between, which is plenty for speech. */
+export function resample(sound: Float32Array, from: number, to = RATE): Float32Array {
+  if (from <= to) {
+    const out = new Float32Array(Math.floor((sound.length * to) / from));
+    for (let i = 0; i < out.length; i++) out[i] = sound[Math.min(sound.length - 1, Math.floor((i * from) / to))]!;
+    return out;
+  }
+  const step = from / to;
+  const out = new Float32Array(Math.floor(sound.length / step));
+  for (let i = 0; i < out.length; i++) {
+    const start = Math.floor(i * step);
+    const end = Math.min(sound.length, Math.max(start + 1, Math.floor((i + 1) * step)));
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += sound[j]!;
+    out[i] = sum / (end - start);
+  }
+  return out;
+}
+
+/** A 16-bit WAV file. */
+export function toWav(sound: Float32Array, rate = RATE): ArrayBuffer {
+  const file = new ArrayBuffer(44 + sound.length * 2);
+  const v = new DataView(file);
+  const word = (at: number, s: string) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  word(0, "RIFF");
+  v.setUint32(4, file.byteLength - 8, true);
+  word(8, "WAVE");
+  word(12, "fmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  word(36, "data");
+  v.setUint32(40, sound.length * 2, true);
+  sound.forEach((x, i) => v.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, x)) * 32_767), true));
+  return file;
+}
+
+const QUIET_MS = 1500;
+const NOTHING_MS = 8000;
+
+/** Decides when the seller has finished, from how loud each moment is. Learns how noisy the shop is as it goes. */
+export class Listener {
+  heard = false;
+  private floor = Infinity;
+  private quietSince: number | null = null;
+  /** True once it's time to stop. */
+  hear(loudness: number, atMs: number): boolean {
+    this.floor = Math.min(loudness, this.floor * 1.01 + 0.00001);
+    // Never above 0.05, because someone who talks from the first moment would otherwise pass for the noise of the shop.
+    const talking = loudness > Math.max(0.012, Math.min(this.floor * 3, 0.05));
+    if (talking) {
+      this.heard = true;
+      this.quietSince = null;
+    } else this.quietSince ??= atMs;
+    if (atMs >= MAX_SECONDS * 1000) return true;
+    return this.heard ? this.quietSince !== null && atMs - this.quietSince >= QUIET_MS : atMs >= NOTHING_MS;
+  }
+}
+
+/** Something the seller can fix, in words they can act on. */
+export class VoiceError extends Error {}
+
+export interface Recording {
+  /** Stops now and keeps what was said. */
+  finish: () => void;
+  /** Stops now and throws it away. */
+  cancel: () => void;
+  /** The WAV file, or null when nothing was said or it was cancelled. */
+  sound: Promise<ArrayBuffer | null>;
+}
+
+export async function record(onLoudness: (x: number) => void): Promise<Recording> {
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+    throw new VoiceError("This browser can't use the microphone here. Type your question instead.");
+  }
+  let mic: MediaStream;
+  try {
+    mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) {
+    const name = (e as Error)?.name;
+    if (name === "NotAllowedError" || name === "SecurityError") throw new VoiceError("The microphone is blocked. Allow it for this page in your browser's settings, or type your question.");
+    if (name === "NotFoundError") throw new VoiceError("No microphone was found. Type your question instead.");
+    throw new VoiceError("The microphone didn't start. Another app may be using it. Try again, or type your question.");
+  }
+
+  const sounds = new AudioContext();
+  const release = () => {
+    mic.getTracks().forEach((track) => track.stop()); // the browser's "recording" mark goes away at once
+  };
+  try {
+    void sounds.resume();
+    const meter = sounds.createAnalyser();
+    meter.fftSize = 2048;
+    sounds.createMediaStreamSource(mic).connect(meter);
+    const recorder = new MediaRecorder(mic);
+    const pieces: Blob[] = [];
+    recorder.ondataavailable = (e) => void pieces.push(e.data);
+    const listener = new Listener();
+    let thrownAway = false;
+    let early = false;
+    const stopRecorder = () => recorder.state !== "inactive" && recorder.stop();
+    const started = Date.now();
+    const moment = new Float32Array(meter.fftSize);
+    const timer = setInterval(() => {
+      meter.getFloatTimeDomainData(moment);
+      const loudness = Math.sqrt(moment.reduce((sum, x) => sum + x * x, 0) / moment.length);
+      onLoudness(loudness);
+      if (listener.hear(loudness, Date.now() - started)) stopRecorder();
+    }, 100);
+    mic.getAudioTracks()[0]?.addEventListener("ended", stopRecorder); // unplugged, or a phone call came in
+
+    const sound = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
+      .then(async () => {
+        clearInterval(timer);
+        release();
+        if (thrownAway || (!listener.heard && !early)) return null;
+        const all = await new Blob(pieces, { type: recorder.mimeType }).arrayBuffer();
+        if (!all.byteLength) return null;
+        const decoded = await sounds.decodeAudioData(all).catch(() => {
+          throw new VoiceError("That recording can't be read. Try again, or type your question.");
+        });
+        const whole = resample(decoded.getChannelData(0), decoded.sampleRate).subarray(0, MAX_SECONDS * RATE);
+        return loudest(whole) < 0.01 ? null : toWav(whole);
+      })
+      .finally(() => void sounds.close());
+    recorder.start();
+    return {
+      finish: () => {
+        early = true; // a soft voice may not have reached the meter's limit
+        stopRecorder();
+      },
+      cancel: () => {
+        thrownAway = true;
+        stopRecorder();
+      },
+      sound,
+    };
+  } catch {
+    release();
+    void sounds.close();
+    throw new VoiceError("This browser can't use the microphone here. Type your question instead.");
+  }
+}
+
+const loudest = (sound: Float32Array) => sound.reduce((max, x) => Math.max(max, Math.abs(x)), 0);
+
+/** ₹61.71 is read as "61 rupees 71 paise" in every voice, and a minus sign is said, not skipped. */
+export function speakable(text: string): string {
+  return text
+    .replace(/\u2060/g, "")
+    .replace(/[−-]\s?(?=₹)/g, `${t("minus")} `)
+    .replace(/₹\s?([\d,]+)(?:\.(\d{2}))?/g, (_, whole: string, paise?: string) => {
+      const rupees = whole.replace(/,/g, "");
+      return paise && Number(paise) ? t("{rupees} rupees {paise} paise", { rupees, paise: Number(paise) }) : t("{rupees} rupees", { rupees });
+    })
+    .replace(/(\d),(?=\d{2,3}\b)/g, "$1")
+    .replace(/[“”"]/g, "");
+}
+
+/** Short pieces, because Chrome stops in the middle of a long one. */
+export const piecesToSay = (text: string): string[] => text.split(/(?<=[.?!।])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+
+const canSpeak = () => typeof speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance !== "undefined";
+let speaking: string | null = null;
+let turn = 0;
+let holding: SpeechSynthesisUtterance[] = []; // Chrome forgets the end of one that nothing holds on to
+const listeners = new Set<() => void>();
+const now = (id: string | null) => {
+  speaking = id;
+  for (const l of listeners) l();
+};
+
+/** Browsers list their voices a moment after they're first asked. */
+async function voiceFor(lang: string): Promise<SpeechSynthesisVoice | null> {
+  const find = () => {
+    const all = speechSynthesis.getVoices().filter((v) => v.lang.replace("_", "-").toLowerCase().startsWith(lang));
+    return all.find((v) => /[-_]IN$/i.test(v.lang)) ?? all[0] ?? null;
+  };
+  for (let i = 0; i < 10 && !speechSynthesis.getVoices().length; i++) await new Promise((r) => setTimeout(r, 100));
+  return find();
+}
+
+/** Safari only lets a page talk later if it has already talked during a tap. Call this in the tap. */
+export function allowSpeaking() {
+  if (canSpeak()) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+}
+
+/** Reads a text aloud in the seller's language. Whatever was being read before stops. */
+export async function speak(id: string, text: string): Promise<void> {
+  if (!canSpeak()) throw new VoiceError("This browser can't read aloud.");
+  const mine = ++turn;
+  speechSynthesis.cancel();
+  now(id);
+  const voice = await voiceFor(currentLang());
+  if (mine !== turn) return;
+  if (!voice) {
+    now(null);
+    throw new VoiceError("This device has no voice for your language, so it can't read this aloud.");
+  }
+  holding = piecesToSay(speakable(text)).map((piece) => Object.assign(new SpeechSynthesisUtterance(piece), { voice, lang: voice.lang, rate: 0.95 }));
+  const end = () => {
+    if (mine === turn) now(null);
+  };
+  if (!holding.length) return end();
+  holding.at(-1)!.onend = end;
+  for (const u of holding) {
+    u.onerror = end;
+    speechSynthesis.speak(u);
+  }
+}
+
+export function stopSpeaking(only?: (id: string) => boolean) {
+  if (speaking === null || (only && !only(speaking))) return;
+  turn++;
+  speechSynthesis.cancel();
+  now(null);
+}
+
+/** Which text is being read aloud now. */
+export const useSpeaking = () => useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => speaking);
+
+export const messageOfVoice = (e: unknown) => (e instanceof VoiceError ? e.message : "This browser can't read aloud.");

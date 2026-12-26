@@ -132,6 +132,11 @@ it.each([
   "sep.csv, row 12: order OD-7 was paid ₹1,100.00, but the sale minus the refund and fees gives ₹1,194.00. The ₹94.00 gap may be GST, TCS, TDS or another charge MarginLoop doesn't handle yet.",
   "Gemini named 2 columns that can't be right. Those were ignored, so please pick them yourself.",
   "TriageAgent's proposal was stopped: its orders or amounts differ from the ones MarginLoop sent.",
+  "Talking isn't set up on this copy of MarginLoop. Type your question instead.",
+  "Google's speech service is busy. Try again, or type your question.",
+  "Talking isn't working right now. Type your question instead.",
+  "That recording can't be read. Try again, or type your question.",
+  "That recording is too long. Ask in a few words.",
   "Drilldown isn't answering. It may still be waking up. Try again in a minute.",
   "The Gemini usage limit was reached. The columns below were matched by name instead, so check them closely.",
 ])("knows a message the sample shop never shows: %s", (text) => expectHindi(text, 1));

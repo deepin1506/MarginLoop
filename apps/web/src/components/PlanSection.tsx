@@ -9,6 +9,7 @@ import { dateTime, inr } from "../format";
 import { t, tr } from "../i18n";
 import { waitForDraft } from "../gemini-draft";
 import { InMyLanguage, say, type AiText } from "./language";
+import { Listen } from "./Listen";
 import { BusyButton, RowBones, Spinner } from "./loading";
 import { useToast } from "./toast";
 import { ForecastDetails } from "./ForecastDetails";
@@ -335,6 +336,7 @@ function PlanText({ draft, of, saved }: { draft: TicketDraft; of: AiText | null;
         const own = english ? (text: string) => text : (text: string) => tr(text);
         return (
           <article className="draft">
+            <Listen id="page-plan" text={[own(draft.title), t("The problem"), own(draft.problem), t("What you will do"), own(draft.proposal), t("What you could gain"), own(draft.expected_impact), t("Be careful about"), ...draft.risks.map(own)].join("\n")} />
             <h3 className="draft-title">{own(draft.title)}</h3>
             <h3>{t("The problem")}</h3>
             <p>{own(draft.problem)}</p>

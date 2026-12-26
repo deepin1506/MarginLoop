@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, currentDataset, messageOf } from "./api";
 import { AgentsSection } from "./components/AgentsSection";
 import { AnalyzeSection } from "./components/AnalyzeSection";
+import { AskButton, Chat } from "./components/Chat";
 import { HelpButton, HelpProvider } from "./components/Help";
 import { LanguagePicker } from "./components/language";
 import { ScreenSkeleton } from "./components/loading";
@@ -13,6 +14,7 @@ import { UploadPanel } from "./components/UploadPanel";
 import { VerifySection } from "./components/VerifySection";
 import { inr } from "./format";
 import { t, tr } from "./i18n";
+import { stopSpeaking } from "./voice";
 import type { BoxForecast, DatasetInfo, Health, MarginAnalysis, Ticket } from "./types";
 
 interface Loaded {
@@ -54,6 +56,8 @@ export function App() {
   const [data, setData] = useState<Loaded | null>(null);
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const stopAsking = useCallback(() => setAsking(false), []);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const signOut = useSignOut();
@@ -120,6 +124,7 @@ export function App() {
   useEffect(() => {
     if (shown.current === step) return;
     shown.current = step;
+    stopSpeaking((id) => id.startsWith("page"));
     window.scrollTo(0, 0);
     document.querySelector<HTMLElement>(`#step-${step} h1`)?.focus({ preventScroll: true });
   }, [step]);
@@ -133,6 +138,7 @@ export function App() {
   };
   const done = (s: StepId) => (s === "plan" && !!ticket) || (s === "verify" && ticket?.status === "trial_met");
   const upload = () => {
+    setAsking(false);
     setUploading(true);
     window.scrollTo(0, 0);
   };
@@ -148,13 +154,14 @@ export function App() {
 
   return (
     <HelpProvider page={step}>
-    <div className={`shell${uploading ? " is-uploading" : ""}${isUpload ? " is-upload" : ""}`}>
+    <div className={`shell${asking ? " is-asking" : ""}${uploading ? " is-uploading" : ""}${isUpload ? " is-upload" : ""}`}>
       <header className="rail">
         <Brand />
         <HelpButton />
         <LanguagePicker />
         {!uploading && (
           <nav className="steps" aria-label={t("Steps")}>
+            {data && <AskButton open={asking} onOpen={() => setAsking(!asking)} />}
             {steps.map((s) => (
               <a key={s} href={`#${s}`} aria-current={s === step ? "step" : undefined}>
                 <Icon name={s} />
@@ -224,6 +231,9 @@ export function App() {
           </div>
         )}
       </main>
+      {asking && data && (
+        <Chat shop={{ analysis: data.analysis, forecast: data.forecast, ticket, isUpload }} voice={data.health.voice === true} page={step} onClose={stopAsking} onUpload={upload} onTicket={setTicket} />
+      )}
     </div>
     </HelpProvider>
   );

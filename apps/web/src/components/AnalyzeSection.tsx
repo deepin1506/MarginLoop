@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, messageOf } from "../api";
 import { fixState } from "../fix";
+import { replyTo } from "../helper";
 import { count, inr, inrSigned, pct } from "../format";
 import { stop, t, tr } from "../i18n";
 import type { BoxForecast, ComponentKey, DimensionKey, MarginAnalysis, SourceOrderRow, Ticket } from "../types";
@@ -8,6 +9,7 @@ import { COMPONENT_WORDS } from "../words";
 import { ExplainCard } from "./ExplainCard";
 import { Term } from "./Help";
 import { say } from "./language";
+import { Listen } from "./Listen";
 import { RowBones } from "./loading";
 import { AmountList, DataTable, Icon, More, NextBar, PageHead, Progress, Stat } from "./ui";
 import { WaterfallChart } from "./WaterfallChart";
@@ -41,11 +43,13 @@ export function AnalyzeSection({ analysis: a, forecast: f, ticket, isUpload, chi
   const fix = fixState(f);
   const worthTrying = fix === "worth_trying";
   const saving = inr(f.savingsPerOrder.total);
+  const shopNow = { analysis: a, forecast: f, ticket, isUpload };
+  const aloud = [...replyTo("why", shopNow).lines, t("What you can do") + stop(), replyTo("plan", { ...shopNow, ticket: null }).lines[0]].join("\n");
 
   return (
     <>
       <Progress at={1} done={ticket ? (ticket.verification ? 4 : 3) : 0} steps={isUpload ? 3 : 4} />
-      <PageHead title={t(fell ? "You earn {amount} less on each order" : "You earn {amount} more on each order", { amount })}>
+      <PageHead action={<Listen id="page-analyze" text={aloud} />} title={t(fell ? "You earn {amount} less on each order" : "You earn {amount} more on each order", { amount })}>
         {tr(a.sku.title === a.sku.sku ? a.sku.sku : a.sku.title)}{stop()} {say("This is the average for {paid}.", { paid: <Term id="paid_orders">{t("orders you've been paid for")}</Term> })}
       </PageHead>
 

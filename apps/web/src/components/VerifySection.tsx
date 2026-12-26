@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, messageOf } from "../api";
 import { count, inr, inrSigned, longDate, pct } from "../format";
-import { t, tr } from "../i18n";
+import { stop, t, tr } from "../i18n";
 import type { GroupComparison, Ticket, TrialVerification } from "../types";
+import { answerOf } from "../result";
 import { DisputeCard } from "./DisputeCard";
 import { Term } from "./Help";
+import { Listen } from "./Listen";
 import { RowBones, Spinner } from "./loading";
 import { DataTable, Icon, More, NextBar, PageHead, Progress, Stat, type IconName } from "./ui";
 
@@ -19,28 +21,6 @@ const ROWS = [
   { k: "packaging", label: "Packaging" },
   { k: "returns", label: "Returns" },
 ] as const;
-
-interface Answer {
-  tone: "ok" | "warn" | "bad";
-  title: string;
-  text: string;
-  saved: number;
-  savedOn: string;
-}
-
-/**
- * The verdict in one line. It leads with delivery and packing, because those are compared order by order.
- * Returns only count towards a plain "yes" when delivery and packing reach the goal without them.
- */
-function answerOf(v: TrialVerification): Answer {
-  const goal = inr(v.target.minSavingsPerOrder, true);
-  const sure = { saved: v.savingsExcludingReturns, savedOn: t("saved on delivery and packing, for each order") };
-  const all = { saved: v.observedSavings.total, savedOn: t("saved on each order, with returns counted") };
-  if (v.verdict === "insufficient_data") return { tone: "warn", title: t("It's too early to say"), text: t("Only {n} orders are paid so far. We need at least {min}.", { n: count(v.settledOrders), min: v.target.minSettledOrders }), ...all };
-  if (v.verdict === "not_met") return { tone: "bad", title: t("No, it didn't save enough"), text: t("The goal was {goal} an order.", { goal }), ...all };
-  if (v.metExcludingReturns) return { tone: "ok", title: t("Yes, the smaller box worked"), text: t("The goal was {goal} an order.", { goal }), ...sure };
-  return { tone: "warn", title: t("It looks good, but wait a little"), text: t("The goal was {goal} an order. It was reached only because fewer items came back, and that can change.", { goal }), ...all };
-}
 
 export function VerifySection({ active, ticket, onTicket }: { active: boolean; ticket: Ticket | null; onTicket: (t: Ticket) => void }) {
   const [v, setV] = useState<TrialVerification | null>(null);
@@ -118,7 +98,7 @@ export function VerifySection({ active, ticket, onTicket }: { active: boolean; t
   return (
     <>
       <Progress at={4} done={3} />
-      <PageHead title={t("Did the smaller box help?")}>
+      <PageHead title={t("Did the smaller box help?")} action={<Listen id="page-verify" text={[a.title + stop(), `${inr(a.saved)} ${a.savedOn}${stop()}`, a.text, paid].join("\n")} />}>
         {t("This is a sample shop, so we jumped ahead to {date} to show you the result.", { date: longDate(v.settlementAsOf) })}
       </PageHead>
 
