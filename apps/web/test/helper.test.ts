@@ -6,7 +6,7 @@ import { MAX_SAY } from "../../server/src/helper/say";
 import { TOPICS } from "../../server/src/helper/topics";
 import { factsIn } from "../../server/src/translate";
 import { lookUp } from "../../server/src/helper/lookup";
-import { ALL_TOPICS, followUps, isClear, isTopic, LOOKUP_TOPICS, lookupReply, pageOf, replyTo, suggestions, type Shop, type Topic } from "../src/helper";
+import { ALL_TOPICS, followUps, isClear, isTopic, LOOKUP_TOPICS, lookupReply, nearestTo, pageOf, replyTo, suggestions, type Shop, type Topic } from "../src/helper";
 import { setLang } from "../src/i18n";
 import { findTopic } from "../src/lang/heard";
 import type { Ticket } from "../src/types";
@@ -154,6 +154,11 @@ describe("what a question is about", () => {
       setLang(lang);
       for (const s of suggestions({ ...shop, ticket })) expect(isClear(s.text, s.topic), s.text).toBe(true);
     }
+  });
+
+  it("has something useful for a money worry when Gemini can't be asked", () => {
+    for (const said of ["My sales are good but no money is left, what do I do now?", "bikri achhi hai par paisa nahi bachta", "बिक्री अच्छी है पर पैसे नहीं बचते"]) expect(nearestTo(said), said).toBe("why");
+    expect(nearestTo("Who will win the match today?")).toBe("none");
   });
 
   it("knows its own suggested questions, in both languages", () => {

@@ -8,6 +8,7 @@ import { problemsIn, factsFor } from "../src/helper/advice";
 import { geminiAgent, REWRITING, untrueIn, type Agent, type AgentAnswer } from "../src/helper/agent";
 import { MAX_ASKED, MAX_NOTES, noteOf, ShopMemory } from "../src/helper/memory";
 import { runTool, TOOLS, type AgentShop } from "../src/helper/tools";
+import { LlmError } from "../src/llm/errors";
 import { MemoryStore } from "../src/store/memory";
 import type { Ticket } from "../src/store/types";
 
@@ -190,6 +191,9 @@ describe("asking over the web", () => {
     expect(lines((await post(await start(), { question: "x" })).body)).toEqual([{ done: none }]);
     const broken = await start(async () => Promise.reject(new Error("secret detail")));
     expect((await post(broken, { question: "x" })).body).toBe('{"done":{"topic":"none"}}\n');
+    const busy = await start(async () => Promise.reject(new LlmError("quota", "The Gemini usage limit was reached.")));
+    expect(lines((await post(busy, { question: "x" })).body)).toEqual([{ done: { ...none, unavailable: true } }]);
+    expect((await busy.inject({ url: "/api/activity" })).json().entries[0].text).toContain("over its free limit");
     const sorted = await buildApp({ engine, store: new MemoryStore(), drafter: new FakeDrafter(), helper: { agent: async () => null, findTopic: async () => ({ topic: "cost:returns" }) } });
     expect(lines((await post(sorted, { question: "x" })).body)).toEqual([{ done: { topic: "cost:returns" } }]);
   });

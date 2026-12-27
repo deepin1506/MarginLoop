@@ -90,6 +90,10 @@ export function isClear(said: string, topic: Topic, before?: Topic): boolean {
   return words <= CLEAR_WORDS && ASKS.test(said) && !topic.startsWith("cost:");
 }
 
+/** Money worries in everyday words. When Gemini can't be asked, why the profit changed is the best answer to them. */
+const WORRY = /(?<![\p{L}\p{M}])(?:money|profits?|earn(?:ing|ings)?|loss(?:es)?|losing|sales|income|paisa|paise|kamai|nuksan|nuksaan|munafa|bachat|पैसा|पैसे|कमाई|नुकसान|नुक़सान|मुनाफ़ा|मुनाफा|बिक्री|घाटा)(?![\p{L}\p{M}])/iu;
+export const nearestTo = (said: string): Topic => (WORRY.test(said) ? "why" : "none");
+
 /** The three biggest reasons. Beside the first, anything under ₹1 an order is too small to be called one. */
 export const biggest = (a: MarginAnalysis, fell: boolean) =>
   (fell ? a.drivers : [...a.drivers].reverse()).filter((d, i) => (fell ? -d.delta : d.delta) > (i ? 1 : 0.005)).slice(0, 3);

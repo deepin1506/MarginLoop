@@ -4,7 +4,7 @@
 // It's free in what it says and in which steps it takes, but not in the facts: every figure is a blank that MarginLoop
 // fills in, and nothing it can choose approves, sends or changes anything (see tools.ts).
 
-import type { GeminiJson } from "../llm/gemini-json";
+import type { JsonAsker } from "../llm/quick-gemini";
 import { factsFor, problemsIn, usedIn, type Facts } from "./advice";
 import { noteOf, type ChatMemory } from "./memory";
 import type { SpeechLang } from "./speech";
@@ -95,7 +95,7 @@ function standing({ ticket, isUpload, drilldown, engine }: AgentShop): string {
   ].join(" ");
 }
 
-export function geminiAgent(gemini: Pick<GeminiJson, "ask">, system: string, now: () => number = Date.now): Agent {
+export function geminiAgent(gemini: JsonAsker, system: string, now: () => number = Date.now): Agent {
   const tools = Object.entries(TOOLS).map(([id, about]) => `- ${id}: ${about}`).join("\n");
   return async ({ question, lang, before, shop, memory, onStep }) => {
     const facts: Facts = factsFor(shop.engine);

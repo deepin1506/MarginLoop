@@ -28,6 +28,8 @@ export interface HelperEvents {
   advised: (req: FastifyRequest) => void;
   /** The agent answered, after this many lookups. */
   answered: (req: FastifyRequest, lookups: number) => void;
+  /** Gemini was busy or over its limit, so a question got no answer from it. */
+  silent: (req: FastifyRequest) => void;
   /** A spoken question was written down. */
   heard: (req: FastifyRequest) => void;
   /** Gemini starts on an unusual question. Call what this returns once it's over. */
@@ -160,7 +162,10 @@ export function registerHelper(app: FastifyInstance, engineOf: (req: FastifyRequ
         return found;
       } catch (err) {
         app.log.error(err);
-        return { topic: "none" }; // the seller gets the nearest figure, or the list of questions
+        // The seller gets the nearest figure, or the list of questions, and is told that it's Gemini's fault and not theirs.
+        if (!(err instanceof LlmError)) return { topic: "none" };
+        events?.silent(req);
+        return { topic: "none", unavailable: true };
       } finally {
         over?.();
       }

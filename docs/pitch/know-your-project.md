@@ -55,7 +55,7 @@ Read this before you present. Part 1 is what you must know, part 2 is the techno
 | Google Gen AI SDK | Google's official library for calling Gemini | Every Gemini call |
 | A2A 1.0 | An open standard for agents to talk to each other | Drilldown and TriageAgent |
 | MCP | An open standard for giving tools to AI apps | Four read-only tools with our figures |
-| Vitest | Runs automated tests | 506 checks |
+| Vitest | Runs automated tests | 512 checks |
 | npm workspaces | Keeps several packages in one repo | `core` (maths), `server` and `web` |
 
 ### On Google Cloud
@@ -72,7 +72,8 @@ Read this before you present. Part 1 is what you must know, part 2 is the techno
 | Model | Job |
 |---|---|
 | `gemini-helium` | Writes the plan |
-| `gemini-4-hydrogen` | Backup for the plan. Goes first for quick jobs: the chat agent, translating and matching sheet columns |
+| `gemini-4-hydrogen` | Backup for the plan |
+| `gemini-3.8-flash` | The chat agent, translating and matching sheet columns, because it answers fast. `gemini-3.5-flash-lite` is its backup |
 | `gemini-decision-2` | Checks the wording |
 | `gemini-3.5-transcribe` | Turns speech into text |
 

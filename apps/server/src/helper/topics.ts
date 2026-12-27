@@ -2,7 +2,7 @@
 // Gemini picks a topic from this list, and MarginLoop answers it from its own figures. Only for advice does Gemini
 // write the words, and advice.ts checks them. Nothing Gemini says here can bring a number or start anything.
 
-import type { GeminiJson } from "../llm/gemini-json";
+import type { JsonAsker } from "../llm/quick-gemini";
 import { problemsIn, usedIn, type Facts } from "./advice";
 import type { SpeechLang } from "./speech";
 
@@ -106,7 +106,7 @@ const WAIT_MS = 25_000; // someone is waiting for an answer
 /** Another try is only worth it while the seller is still likely to be there. */
 const TIME_FOR_ANOTHER_MS = 8_000;
 
-export function geminiTopic(gemini: GeminiJson, system: string, now: () => number = Date.now): FindTopic {
+export function geminiTopic(gemini: JsonAsker, system: string, now: () => number = Date.now): FindTopic {
   const list = Object.entries(TOPICS).map(([id, about]) => `- ${id}: ${about}`).join("\n");
   return async ({ question, lang, before, facts }) => {
     const blanks = Object.entries(facts).map(([key, f]) => `- {${key}}: ${f.about}: ${f.value}`).join("\n");

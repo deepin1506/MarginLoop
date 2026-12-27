@@ -346,6 +346,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     notHeard: (req, why) => void dataset(req).activity.add({ who: "gemini", tone: "problem", text: why }),
     advised: (req) => void dataset(req).activity.add({ who: "gemini", tone: "done", text: "Gemini gave advice in the chat, and MarginLoop put in your numbers." }),
     answered: (req, steps) => void dataset(req).activity.add({ who: "gemini", tone: "done", text: steps ? "Gemini looked things up and answered you in the chat. MarginLoop put in your numbers." : "Gemini answered you in the chat." }),
+    silent: (req) => void dataset(req).activity.add({ who: "gemini", tone: "problem", text: "Gemini didn't answer a question in the chat. It's busy or over its free limit." }),
     heard: (req) => void dataset(req).activity.add({ who: "seller", tone: "note", text: "You asked the helper something by voice." }),
     thinking: (req) => dataset(req).activity.begin({ who: "gemini", text: "Gemini is thinking about your question." }),
   });

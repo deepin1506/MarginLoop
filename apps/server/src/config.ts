@@ -18,7 +18,9 @@ export interface Config {
   drafter: "auto" | "gemini" | "fake";
   geminiApiKey?: string;
   geminiModel: string;
-  geminiBackupModel?: string;
+  geminiBackupModels: string[];
+  /** For the chat, translating and matching columns, where someone is waiting. Tried in this order. */
+  quickModels: string[];
   geminiThinking: Thinking;
   criticModel?: string;
   speechModel?: string;
@@ -33,6 +35,8 @@ export interface Config {
   /** The agent that explains why a figure moved. Off unless both are set. */
   drilldown?: { url: string; key: string };
 }
+
+const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   // In the Docker image everything sits under /app; in dev, paths resolve from the repo root.
@@ -69,7 +73,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     // On Cloud Run, inject with: --set-secrets GEMINI_API_KEY=gemini-api-key:latest (Secret Manager).
     geminiApiKey: env.GEMINI_API_KEY || undefined,
     geminiModel: env.GEMINI_MODEL || "gemini-helium",
-    geminiBackupModel: env.GEMINI_BACKUP_MODEL ?? "gemini-4-hydrogen",
+    geminiBackupModels: list(env.GEMINI_BACKUP_MODEL ?? "gemini-4-hydrogen,gemini-3.8-flash"),
+    // Not Gemini Helium: its small free limit is kept for the plans.
+    quickModels: list(env.GEMINI_QUICK_MODELS || "gemini-3.8-flash,gemini-3.5-flash-lite,gemini-4-hydrogen"),
     geminiThinking: thinking,
     // Reads the wording of drafts Gemini wrote. Empty turns the second check off.
     criticModel: (env.GEMINI_CRITIC_MODEL ?? "gemini-decision-2") || undefined,
@@ -79,7 +85,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     azureVoice: speechKey && speechRegion ? { key: speechKey, region: speechRegion, voice: env.AZURE_SPEECH_VOICE || "en-IN-Arjun:DragonHDLatestNeural" } : undefined,
     mcp: {
       // Hostnames that may call /mcp besides localhost, e.g. the Cloud Run hostname. Comma-separated.
-      allowedHosts: (env.MCP_ALLOWED_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),
+      allowedHosts: list(env.MCP_ALLOWED_HOSTS ?? ""),
       // Required once other hostnames are allowed. From Secret Manager on Cloud Run.
       apiKey: env.MCP_API_KEY?.trim() || undefined,
     },

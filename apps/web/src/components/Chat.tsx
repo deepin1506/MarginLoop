@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { api, ApiError, messageOf } from "../api";
 import { useDispute } from "../dispute";
 import { useExplain } from "../explain";
-import { followUps, isClear, isLookup, isTopic, lookupReply, replyTo, suggestions, type LookupTopic, type Reply, type Shop, type Suggestion, type Topic } from "../helper";
+import { followUps, isClear, isLookup, isTopic, lookupReply, nearestTo, replyTo, suggestions, type LookupTopic, type Reply, type Shop, type Suggestion, type Topic } from "../helper";
 import { inr } from "../format";
 import { currentLang, stop, switchLang, t, tr } from "../i18n";
 import { findTopic } from "../lang/heard";
@@ -30,6 +30,8 @@ interface Turn {
   doing?: string[];
   /** Gemini's words. MarginLoop's figures go in the blanks. */
   advice?: Advice;
+  /** Gemini couldn't be asked, so this is the nearest answer without it. */
+  unavailable?: boolean;
   /** Asked by voice, so the answer is read aloud too. */
   aloud?: boolean;
   /** From before a refresh. It's shown again, but nothing is read or asked again. */
@@ -68,7 +70,7 @@ const isAdvice = (x: unknown): x is Advice => typeof (x as Advice)?.answer === "
 function savedTurns(): Turn[] {
   try {
     const all = JSON.parse(sessionStorage.getItem(KEY) ?? "[]") as Turn[];
-    return all.filter((x) => typeof x.said === "string" && isTopic(x.topic) && (x.topic !== "advice" || isAdvice(x.advice))).map((x, id) => ({ id, said: x.said, topic: x.topic, advice: x.advice, old: true }));
+    return all.filter((x) => typeof x.said === "string" && isTopic(x.topic) && (x.topic !== "advice" || isAdvice(x.advice))).map((x, id) => ({ id, said: x.said, topic: x.topic, advice: x.advice, unavailable: x.unavailable, old: true }));
   } catch {
     return [];
   }
@@ -76,7 +78,7 @@ function savedTurns(): Turn[] {
 
 function save(turns: Turn[]) {
   try {
-    sessionStorage.setItem(KEY, JSON.stringify(turns.filter((x) => x.topic).slice(-KEPT).map(({ said, topic, advice }) => ({ said, topic, advice }))));
+    sessionStorage.setItem(KEY, JSON.stringify(turns.filter((x) => x.topic).slice(-KEPT).map(({ said, topic, advice, unavailable }) => ({ said, topic, advice, unavailable }))));
   } catch {
     /* it lasts until the chat closes */
   }
@@ -190,9 +192,9 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
     else setAgain((n) => n + 1);
   };
 
-  const settle = (id: number, topic: Topic, open: boolean, aloud: boolean, advice?: Advice) => {
+  const settle = (id: number, topic: Topic, open: boolean, aloud: boolean, advice?: Advice, unavailable?: boolean) => {
     if (topic === "lang:hi" || topic === "lang:en") switchLang(topic === "lang:hi" ? "hi" : "en");
-    change((all) => all.map((x) => (x.id === id ? { ...x, topic, advice } : x)));
+    change((all) => all.map((x) => (x.id === id ? { ...x, topic, advice, unavailable } : x)));
     if (!open) return;
     const reply = replyTo(topic, shop);
     if (!reply.page) return;
@@ -214,10 +216,10 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
     const clear = found && !found.opinion && (known !== undefined || isClear(said, found.topic, before.at(-1)?.topic));
     change((all) => [...all.slice(1 - KEPT), { id, said, topic: null, aloud }]);
     if (clear) return settle(id, found.topic, found.open, aloud);
-    const instead = found?.topic ?? "none"; // the nearest figure, when there's no advice to give
-    const nearest = () => settle(id, instead, found?.open === true && !found.opinion, aloud);
+    const instead = found?.topic ?? nearestTo(said); // the nearest figure, when there's no advice to give
+    const nearest = (unavailable?: boolean) => settle(id, instead, found?.open === true && !found.opinion, aloud, undefined, unavailable);
     try {
-      let x: { topic?: string } & Partial<Advice> = {};
+      let x: { topic?: string; unavailable?: boolean } & Partial<Advice> = {};
       await api.stream("/api/helper/ask", { question: said, lang: currentLang(), before }, ({ step, done }) => {
         if (typeof step === "string") change((all) => all.map((turn) => (turn.id === id ? { ...turn, doing: [...(turn.doing ?? []), step] } : turn)));
         if (done) x = done as typeof x;
@@ -227,7 +229,7 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
       if (advice?.remembered) setLearned((n) => n + 1);
       // An order's number can't come from Gemini, so it's asked for. Advice without words is no answer.
       if (isTopic(x.topic) && x.topic !== "none" && (x.topic !== "advice" || advice)) settle(id, x.topic, false, aloud, advice);
-      else nearest();
+      else nearest(x.unavailable);
     } catch {
       nearest();
     }
@@ -331,7 +333,12 @@ function TurnView({ turn, last, shop, page, onGo, onUpload, onPick, onAsk, onTic
         : checking
           ? { ...replyTo(topic, shop), lines: result.lines }
           : replyTo(topic, shop);
-  const lines = reply?.lines ?? [];
+  const own = reply?.lines ?? [];
+  const lines = !turn.unavailable || !own.length
+    ? own
+    : topic === "none"
+      ? [t("Gemini isn't answering right now, so I can't answer that one."), ...(last ? [t("I can still answer these from your own numbers:")] : [])] // the buttons leave once something else is asked
+      : [t("Gemini isn't answering right now. Here is the nearest answer from your own numbers."), ...own];
   const text = lines.join("\n");
   const error = result.error ?? looked.error;
   const toast = useToast();

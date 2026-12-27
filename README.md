@@ -357,10 +357,11 @@ The receipt is a fingerprint, **not a signature**. The proof is that MarginLoop 
    | Setting | Default | What it does |
    |---|---|---|
    | `GEMINI_MODEL` | `gemini-helium` | Tried first for tickets |
-   | `GEMINI_BACKUP_MODEL` | `gemini-4-hydrogen` | Tried first for matching columns and translating, and next for tickets. Empty turns it off |
+   | `GEMINI_BACKUP_MODEL` | `gemini-4-hydrogen,gemini-3.8-flash` | Tried next for tickets, in this order. Empty turns them off |
+   | `GEMINI_QUICK_MODELS` | `gemini-3.8-flash,gemini-3.5-flash-lite,gemini-4-hydrogen` | For the chat, translating and matching columns. When one is busy, slow or over its limit, it rests and the next one answers ([`quick-gemini.ts`](apps/server/src/llm/quick-gemini.ts)) |
    | `GEMINI_THINKING` | `low` | Gemini 4 thinks at `high` by default, which is slow. Code checks every figure, so `low` is enough |
    | `GEMINI_CRITIC_MODEL` | `gemini-decision-2` | Reads the wording of each draft Gemini writes. Empty turns the second check off |
-   | `GEMINI_SPEECH_MODEL` | `gemini-3.5-transcribe` | Writes down what sellers say. `GEMINI_MODEL` steps in when it can't be used. Empty turns talking off |
+   | `GEMINI_SPEECH_MODEL` | `gemini-3.5-transcribe` | Writes down what sellers say. The first quick model steps in when it can't be used. Empty turns talking off |
    | `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | | Read aloud with a natural voice. Set both or neither |
    | `AZURE_SPEECH_VOICE` | `en-IN-Arjun:DragonHDLatestNeural` | Any Azure voice that speaks both languages |
 3. **Refine the prompt in AI Studio.** Paste [`prompts/ticket-draft.system.md`](prompts/ticket-draft.system.md) as the system instruction. Paste the JSON schema from [`drafter/types.ts`](apps/server/src/drafter/types.ts) (`TICKET_DRAFT_JSON_SCHEMA`) as structured output. Use the evidence JSON from any proposal (`GET /api/proposals/:id` → `evidence`) as the user turn. Iterate, then paste the improved instruction back into the `.md` file. The server loads it at startup.
@@ -379,7 +380,7 @@ Browsers can't wait that long on one request: Safari dropped a live draft after 
 
 | Problem | What happens |
 |---|---|
-| Busy, over its limit or too slow | Up to 6 tries within 3 minutes for a ticket, and 3 within 45 seconds for columns, switching between the main and backup model. A model that never answers is skipped after that. After that, the offline draft stays, or columns are matched by name |
+| Busy, over its limit or too slow | For a ticket, up to 6 tries within 3 minutes, switching between the main and backup models. A model that never answers is skipped after that. Then the offline draft stays. For the chat, translations and columns, each quick model gets one try, and one that fails rests for a while. Then the chat says that Gemini isn't answering and gives the nearest answer from the seller's own figures, and columns are matched by name |
 | Wrong key, wrong model name or a rejected request | Stops at once and says what to fix. No draft |
 | A draft with a number MarginLoop didn't compute, or wording the second check stops | One more try with the problems listed, then `needs_revision` |
 | The second check can't answer | Up to 3 tries within 20 seconds. Then the draft is shown, marked as not checked |
