@@ -37,7 +37,7 @@ Other commands:
 |---|---|
 | `npm run start:connected -- PROJECT_ID` | The app on this computer with Gemini and [the real TriageAgent and Drilldown](#the-helpers-screen-and-settings) |
 | `npm run demo` | [The demo without internet](#demo-without-internet) |
-| `npm test` | 452 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper, the activity log, the demo without internet) |
+| `npm test` | 456 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper, the activity log, the demo without internet) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |

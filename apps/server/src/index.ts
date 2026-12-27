@@ -1,4 +1,4 @@
-import { A2AAgent } from "./agents/a2a-client";
+import { A2AAgent, type AgentError } from "./agents/a2a-client";
 import { buildApp } from "./app";
 import { loadConfig, type Config } from "./config";
 import { demoDeps } from "./demo";
@@ -111,5 +111,5 @@ if (!cfg.demoFile)
   for (const [name, agent] of [["TriageAgent", agents.triageAgent], ["Drilldown", agents.drilldown]] as const)
     agent?.wake().then(
       () => console.log(`  ✓ ${name} is awake`),
-      (err: Error) => console.log(`  ✗ ${name} didn't answer: ${err.message}`),
+      (err: AgentError) => console.log(`  ✗ ${name}: ${err.message}${err.status ? ` (its host answered ${err.status})` : ""}`),
     );

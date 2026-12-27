@@ -24,8 +24,10 @@ export class AgentError extends Error {
   constructor(
     readonly kind: AgentErrorKind,
     message: string,
-    /** Asking again soon makes sense. starting: the host says its app isn't up yet. dropped: no connection at all. */
+    /** Asking again soon makes sense. starting: the host answered, but its app didn't. dropped: no connection at all. */
     readonly passing?: "starting" | "dropped",
+    /** The host's HTTP status, for our own log. */
+    readonly status?: number,
   ) {
     super(message);
   }
@@ -192,7 +194,7 @@ export class A2AAgent {
         const known = this.known(err) ?? new AgentError("card", `${this.name}'s card can't be read.`);
         const again = known.passing === "starting" || (known.passing === "dropped" && Date.now() < restartedBy);
         if (!again || deadline.aborted) throw known;
-        await sleep(this.wakePauseMs);
+        await sleep(known.status === 429 ? 2 * this.wakePauseMs : this.wakePauseMs);
       }
     }
     const usable = card.supportedInterfaces.filter((i) => i.protocolBinding === "JSONRPC" && i.protocolVersion === A2A_PROTOCOL_VERSION);
@@ -228,7 +230,8 @@ export class A2AAgent {
       throw new AgentError("unreachable", `${this.name} isn't answering. It may still be waking up. Try again in a minute.`, init.signal?.aborted ? undefined : "dropped");
     }
     if (res.status === 401 || res.status === 403) throw new AgentError("key", `${this.name} refused MarginLoop's key.`);
-    if (res.status === 429 || res.status >= 500) throw new AgentError("unreachable", `${this.name} isn't answering properly. Try again in a minute.`, res.status >= 502 && res.status <= 504 ? "starting" : undefined);
+    // Any of these can come from the host while it wakes the agent up. Only reading the card is tried again: a message never is.
+    if (res.status === 429 || res.status >= 500) throw new AgentError("unreachable", `${this.name} isn't answering properly. Try again in a minute.`, "starting", res.status);
     return new Response(res.status === 204 || res.status === 304 ? null : body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "" } });
   }
 

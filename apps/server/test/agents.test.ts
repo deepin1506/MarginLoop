@@ -56,6 +56,7 @@ class StandIn {
   refusing = 0;
   /** Answers like a host whose app is still starting, this many times. */
   starting = 0;
+  startingStatus = 503;
   /** Fails after doing the work, so the caller never hears the answer. */
   dropAnswerTo?: "approval";
   filedHash?: string;
@@ -70,7 +71,7 @@ class StandIn {
     this.requests.push(seen);
     if (this.down) throw new TypeError("fetch failed");
     if (this.refusing > 0) throw (this.refusing--, new TypeError("fetch failed"));
-    if (this.starting > 0) return this.starting--, new Response("<html>starting</html>", { status: 503 });
+    if (this.starting > 0) return this.starting--, new Response("<html>starting</html>", { status: this.startingStatus });
     if (method === "GET") return Response.json(this.card);
     if (seen.key !== KEY) return Response.json({ detail: "no" }, { status: 401 });
     const rpc = JSON.parse(String(init.body));
@@ -295,6 +296,26 @@ describe("when something breaks halfway", () => {
     await app.inject({ method: "POST", url: "/api/agents/check" });
     standIn.starting = 3;
     expect((await proposed()).state).toBe("awaiting_approval");
+  });
+
+  it.each([429, 500, 520])("keeps waiting when the host answers %i while it wakes TriageAgent up", async (status) => {
+    const standIn = new StandIn();
+    standIn.starting = 3;
+    standIn.startingStatus = status;
+    await connect(standIn).wake();
+    expect(standIn.requests).toHaveLength(4);
+  });
+
+  it("gives up on a host that never gets better, and sends a message only once", async () => {
+    const standIn = new StandIn();
+    const agent = connect(standIn);
+    await agent.wake();
+    standIn.starting = 1;
+    standIn.startingStatus = 500;
+    await expect(agent.send({})).rejects.toMatchObject({ kind: "unreachable", status: 500 });
+    expect(standIn.requests.filter((r) => r.method === "POST")).toHaveLength(1);
+    standIn.starting = Infinity;
+    await expect(agent.wake()).rejects.toMatchObject({ kind: "unreachable" });
   });
 
   it("files nothing when TriageAgent restarted and forgot the proposal", async () => {
