@@ -11,6 +11,7 @@ import { GeminiDrafter } from "./drafter/gemini";
 import { loadPrompt, loadSystemInstruction } from "./drafter/prompt";
 import type { Drafter } from "./drafter/types";
 import { Engine } from "./engine";
+import { geminiAgent } from "./helper/agent";
 import type { HelperDeps } from "./helper/routes";
 import { azureSay } from "./helper/say";
 import { geminiSpeech } from "./helper/speech";
@@ -68,6 +69,7 @@ function makeHelper(cfg: Config): HelperDeps {
   return {
     say,
     transcribe: cfg.speechModel ? geminiSpeech(key, cfg.speechModel, { backupModel: cfg.geminiModel, log: logTry }) : undefined,
+    agent: geminiAgent(quickGemini(cfg, key), loadPrompt(cfg.promptsDir, "helper-agent.system.md")),
     findTopic: geminiTopic(quickGemini(cfg, key), loadPrompt(cfg.promptsDir, "helper-topic.system.md")),
   };
 }

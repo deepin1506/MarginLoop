@@ -426,6 +426,12 @@ select, input { min-height: 44px; border: 1px solid var(--baseline); background:
 .chat-head h2 { margin: 0; font-size: 1.25rem; }
 .chat-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .answer-bubble { align-self: stretch; }
+.chat-steps { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; color: var(--muted); font-size: 0.9375rem; }
+.chat-steps li { display: flex; align-items: center; gap: 8px; }
+.chat-steps li > span[aria-hidden] { color: var(--accent); font-weight: 700; }
+.chat-memory { margin-top: 12px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; font-size: 0.9375rem; }
+.chat-memory ul { margin: 6px 0; padding-left: 18px; overflow-wrap: anywhere; }
+.chat-memory button { display: block; min-height: 40px; }
 .answer-bubble > p { margin: 0 0 6px; overflow-wrap: anywhere; }
 .asked { align-self: flex-end; max-width: 88%; margin: 8px 0 0; padding: 9px 14px; border-radius: 16px 16px 4px 16px; background: var(--button); color: #fff; overflow-wrap: anywhere; }
 .chat-suggestions { display: grid; gap: 8px; margin-top: 12px; }

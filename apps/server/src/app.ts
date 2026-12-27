@@ -14,10 +14,13 @@ import { DraftJobs, MAX_WAIT_MS } from "./draft-jobs";
 import { FakeDrafter } from "./drafter/fake";
 import type { Drafter, TicketDraft } from "./drafter/types";
 import type { Engine } from "./engine";
+import { ShopMemory } from "./helper/memory";
 import { HEAR_ROUTE, registerHelper, type HelperDeps } from "./helper/routes";
+import type { AgentShop } from "./helper/tools";
 import { complaintJob, inOrder, nameOf, planJob, questionJob } from "./jobs";
 import { registerMcp, type McpHttpOptions } from "./mcp/http";
 import type { Proposal, Store, Ticket } from "./store/types";
+import { MemoryStore } from "./store/memory";
 import { isTranslationLang, Translations, type TranslateSentences } from "./translate";
 import { NameMapper, type SheetMapper } from "./upload/mapper";
 import { registerUploads } from "./upload/routes";
@@ -77,6 +80,7 @@ interface Shop extends Dataset {
   explanations: Explanations;
   /** False where the other agents have nothing saved about this shop, in the demo without internet. */
   hasAgents: boolean;
+  memory: ShopMemory;
 }
 const SHOP = "shop-";
 
@@ -106,7 +110,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         ),
     });
     const workflow = new Workflow(engine, store, by.drafter, deps.now, by.critic);
-    return { id, engine, workflow, told: [], notes: [], files: [], activity, disputes, explanations, hasAgents: !deps.saved || by.saved !== undefined };
+    return { id, engine, workflow, told: [], notes: [], files: [], activity, disputes, explanations, hasAgents: !deps.saved || by.saved !== undefined, memory: new ShopMemory(store, deps.now) };
   };
   const demo = openShop("demo", engine, deps.store, deps);
   // What the AI helpers said was saved for the first shop only, so without internet the others do without them.
@@ -315,9 +319,33 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   // 8. The helper sellers talk or type to.
-  registerHelper(app, (req) => dataset(req).engine, deps.helper ?? {}, {
+  // What is remembered about an upload is kept beside it, and is gone when it is.
+  const uploadMemory = new WeakMap<Dataset, ShopMemory>();
+  const memoryOf = (d: Dataset): ShopMemory => {
+    const known = shops.get(d.id)?.memory ?? uploadMemory.get(d);
+    if (known) return known;
+    const made = new ShopMemory(new MemoryStore(), deps.now);
+    uploadMemory.set(d, made);
+    return made;
+  };
+  const readable = async (d: Dataset): Promise<AgentShop> => {
+    const shop = shops.get(d.id);
+    const ticket = (await d.workflow.listTickets())[0] ?? null;
+    if (!shop) return { engine: d.engine, isUpload: true, ticket, complaint: null, drilldown: [] };
+    const explain = await shop.explanations.view();
+    const complaint = ticket ? await shop.disputes.view() : null; // it comes from the test's payments, which open after the yes
+    return {
+      engine: d.engine,
+      isUpload: false,
+      ticket,
+      complaint: complaint && { state: complaint.dispute?.state ?? "not asked", overcharged: complaint.request?.total_overcharged ?? 0, orders: complaint.request?.orders.length ?? 0 },
+      drilldown: explain.connected ? explain.questions.map((q) => q.id) : [],
+    };
+  };
+  registerHelper(app, (req) => dataset(req).engine, (req) => ({ shop: () => readable(dataset(req)), memory: memoryOf(dataset(req)) }), deps.helper ?? {}, {
     notHeard: (req, why) => void dataset(req).activity.add({ who: "gemini", tone: "problem", text: why }),
     advised: (req) => void dataset(req).activity.add({ who: "gemini", tone: "done", text: "Gemini gave advice in the chat, and MarginLoop put in your numbers." }),
+    answered: (req, steps) => void dataset(req).activity.add({ who: "gemini", tone: "done", text: steps ? "Gemini looked things up and answered you in the chat. MarginLoop put in your numbers." : "Gemini answered you in the chat." }),
     heard: (req) => void dataset(req).activity.add({ who: "seller", tone: "note", text: "You asked the helper something by voice." }),
     thinking: (req) => dataset(req).activity.begin({ who: "gemini", text: "Gemini is thinking about your question." }),
   });

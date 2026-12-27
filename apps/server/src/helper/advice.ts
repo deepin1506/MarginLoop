@@ -9,14 +9,14 @@ import type { SpeechLang } from "./speech";
 /** What a blank stands for, and what the seller will read in its place. */
 export type Facts = Record<string, { about: string; value: string }>;
 
-const inr = (n: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
-const count = (n: number) => new Intl.NumberFormat("en-IN").format(n);
+export const inr = (n: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+export const count = (n: number) => new Intl.NumberFormat("en-IN").format(n);
 
-const NAMES: Record<string, string> = {
+export const NAMES: Record<string, string> = {
   listValue: "listed value of the items", discount: "discounts", commission: "marketplace commission", fixedFee: "marketplace fixed fee",
   shipping: "delivery cost", packaging: "packing cost", cogs: "product cost", returns: "money lost on returns",
 };
-const AREAS: Record<string, string> = { local: "nearby", regional: "same region", national: "far away" };
+export const AREAS: Record<string, string> = { local: "nearby", regional: "same region", national: "far away" };
 
 export function factsFor(engine: Engine): Facts {
   const { base, cur, forecast: f } = engine;
@@ -61,18 +61,24 @@ const REFUSED: [string, RegExp][] = [
   ["Don't write numbers as words or percentages", edges("two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakh|lakhs|crore|crores|percent|per cent|half|double|twice|triple|dozen|प्रतिशत|फीसदी|फ़ीसदी|सौ|हजार|हज़ार|लाख|करोड़|आधा|आधी|आधे|दोगुना|दोगुनी|दुगना|तीन|चार|पांच|पाँच|छह|सात|आठ|नौ|दस|बीस|तीस|पचास")],
   ["Don't write a currency. The blanks already hold it", /[₹$%]|(?<!\p{L})(?:rs|inr|rupees?|paise)(?!\p{L})|रुपए|रुपये|रुपया|रूपये/iu],
   ["Don't promise a result", edges("guarantee|guaranteed|definitely|certainly|surely|risk[- ]free|will (?:save|earn|increase|improve|fix)|गारंटी|पक्का|निश्चित")],
-  ["Don't say that you did or will do something. You can only advise", /\bI(?:['’](?:ve|ll|m)| have| will| am| can| did)\b|(?<!\p{L})मैंने(?!\p{L})|(?<!\p{L})मैं(?![\p{L}\p{M}])/iu],
   ["Don't write links, addresses or formatting", /https?:|www\.|@|[<>[\]*#`]/i],
 ];
+/** Advice never speaks as "I". */
+const NO_I: [string, RegExp] = ["Don't say that you did or will do something. You can only advise", /\bI(?:['’](?:ve|ll|m)| have| will| am| can| did)\b|(?<!\p{L})मैंने(?!\p{L})|(?<!\p{L})मैं(?![\p{L}\p{M}])/iu];
+/** In a conversation "I can't tell you that" is fine. "I approved it" and "I'll send it" aren't. */
+const NO_DEEDS: [string, RegExp] = [
+  "Don't say that you did, can do or will do something for the seller. You can only look things up, explain and suggest",
+  /\bI(?:['’](?:ve|ll|m)| have| will| can| am| just)?\s+(?:already |just |now )*(?:approv|start|sen[dt]|fil(?:e|ed|ing)\b|chang|cancel|submit|pay|paid|order|contact|call|book)|मैं(?:ने|\s)[^.?!।]{0,60}(?:भेज|शुरू कर|मंज़ूर|दर्ज कर|रद्द कर|बदल)\S*\s*(?:दि|दू|रह|कर|सकत)/iu,
+];
 
-/** Everything wrong with an answer, in words Gemini can act on. Empty when it may be shown. */
-export function problemsIn(answer: unknown, facts: Facts, lang: SpeechLang): string[] {
+/** Everything wrong with an answer, in words Gemini can act on. Empty when it may be shown. `talking` is for the agent, which may say "I". */
+export function problemsIn(answer: unknown, facts: Facts, lang: SpeechLang, talking = false): string[] {
   if (typeof answer !== "string" || answer.trim().length < 15) return ["Write an answer of one to three sentences"];
   const text = answer.trim();
   const problems = text.length > MAX_ADVICE ? ["Write a shorter answer"] : [];
   for (const [, key] of text.matchAll(BLANK)) if (!Object.hasOwn(facts, key!)) problems.push(`There is no blank called {${key}}`);
   const words = text.normalize("NFC").replace(BLANK, " ").replace(/two[- ]weeks? test/gi, " ");
-  for (const [why, re] of REFUSED) if (re.test(words)) problems.push(why);
+  for (const [why, re] of [...REFUSED, talking ? NO_DEEDS : NO_I]) if (re.test(words)) problems.push(why);
   if (/[{}]/.test(words)) problems.push("Write each blank exactly as in the list, such as {profit_now}");
   const hindi = (words.match(/\p{Script=Devanagari}/gu) ?? []).length;
   const latin = (words.match(/[a-z]/gi) ?? []).length;

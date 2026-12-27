@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { MAX_ENTRIES, type ActivityEntry } from "../activity";
 import type { Dispute } from "../agents/disputes";
 import type { Explanation } from "../agents/explanations";
+import type { ChatMemory } from "../helper/memory";
 import type { Proposal, Store, Ticket } from "./types";
 
 /**
@@ -17,16 +18,18 @@ export class MemoryStore implements Store {
   private disputes = new Map<string, Dispute>();
   private explanations = new Map<string, Explanation>();
   private activity: ActivityEntry[] = [];
+  private memory: ChatMemory | null = null;
 
   constructor(private file?: string) {
     this.kind = file ? `file (${file})` : "memory";
     if (file && existsSync(file)) {
-      const data = JSON.parse(readFileSync(file, "utf8")) as { proposals: Proposal[]; tickets: Ticket[]; disputes?: Dispute[]; explanations?: Explanation[]; activity?: ActivityEntry[] };
+      const data = JSON.parse(readFileSync(file, "utf8")) as { proposals: Proposal[]; tickets: Ticket[]; disputes?: Dispute[]; explanations?: Explanation[]; activity?: ActivityEntry[]; memory?: ChatMemory | null };
       for (const p of data.proposals) this.proposals.set(p.proposalId, p);
       for (const t of data.tickets) this.tickets.set(t.ticketId, t);
       for (const d of data.disputes ?? []) this.disputes.set(d.disputeId, d);
       for (const x of data.explanations ?? []) this.explanations.set(x.explanationId, x);
       this.activity = data.activity ?? [];
+      this.memory = data.memory ?? null;
     }
   }
 
@@ -35,7 +38,7 @@ export class MemoryStore implements Store {
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = this.file + ".tmp";
     const [proposals, tickets, disputes, explanations] = [this.proposals, this.tickets, this.disputes, this.explanations].map((m) => [...m.values()]);
-    writeFileSync(tmp, JSON.stringify({ proposals, tickets, disputes, explanations, activity: this.activity }, null, 2));
+    writeFileSync(tmp, JSON.stringify({ proposals, tickets, disputes, explanations, activity: this.activity, memory: this.memory }, null, 2));
     renameSync(tmp, this.file);
   }
 
@@ -88,6 +91,15 @@ export class MemoryStore implements Store {
 
   async putExplanation(x: Explanation) {
     this.explanations.set(x.explanationId, structuredClone(x));
+    this.flush();
+  }
+
+  async getMemory() {
+    return structuredClone(this.memory);
+  }
+
+  async putMemory(m: ChatMemory) {
+    this.memory = structuredClone(m);
     this.flush();
   }
 

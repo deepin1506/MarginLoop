@@ -95,7 +95,41 @@ async function send<T>(method: "GET" | "POST", url: string, headers: Record<stri
   return data as T;
 }
 
+/** An answer that comes in parts, one JSON object to a line. `onPart` gets each one as it arrives. */
+async function stream(url: string, body: unknown, onPart: (part: Record<string, unknown>) => void): Promise<void> {
+  const dataset = currentDataset.get();
+  const stop = new AbortController();
+  let timer = setTimeout(() => stop.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(dataset && { "x-dataset-id": dataset }) },
+      body: JSON.stringify(body),
+      signal: stop.signal,
+    });
+    if (res.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+    if (!res.ok || !res.body) throw new ApiError(res.status, "MarginLoop isn't answering properly right now. Try again in a minute.");
+    const reader = res.body.getReader();
+    const words = new TextDecoder();
+    let rest = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      rest += done ? words.decode() : words.decode(value, { stream: true });
+      const lines = rest.split("\n");
+      rest = lines.pop()!;
+      for (const line of lines) if (line) onPart(JSON.parse(line) as Record<string, unknown>);
+      if (done) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => stop.abort(), TIMEOUT_MS);
+    }
+  } finally {
+    clearTimeout(timer);
+    window.dispatchEvent(new Event(CHANGED_EVENT));
+  }
+}
+
 export const api = {
+  stream,
   get: <T>(url: string, signal?: AbortSignal) => send<T>("GET", url, {}, undefined, signal),
   post: <T>(url: string, body: unknown = {}, signal?: AbortSignal) => send<T>("POST", url, { "content-type": "application/json" }, JSON.stringify(body), signal),
   upload: <T>(url: string, file: File) => send<T>("POST", url, { "content-type": "application/octet-stream", "x-file-name": encodeURIComponent(file.name) }, file),

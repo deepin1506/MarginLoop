@@ -6,7 +6,7 @@ import { MAX_SAY } from "../../server/src/helper/say";
 import { TOPICS } from "../../server/src/helper/topics";
 import { factsIn } from "../../server/src/translate";
 import { lookUp } from "../../server/src/helper/lookup";
-import { ALL_TOPICS, followUps, isTopic, LOOKUP_TOPICS, lookupReply, pageOf, replyTo, suggestions, type Shop, type Topic } from "../src/helper";
+import { ALL_TOPICS, followUps, isClear, isTopic, LOOKUP_TOPICS, lookupReply, pageOf, replyTo, suggestions, type Shop, type Topic } from "../src/helper";
 import { setLang } from "../src/i18n";
 import { findTopic } from "../src/lang/heard";
 import type { Ticket } from "../src/types";
@@ -141,6 +141,19 @@ describe("what a question is about", () => {
 
   it("leaves everything else to Gemini", () => {
     for (const said of ["", "???", "cricket score", "मौसम कैसा है", "aaj ka mausam"]) expect(findTopic(said), said).toBeNull();
+  });
+
+  it("answers short, clear questions at once, and leaves the rest to the agent", () => {
+    const clear = (said: string, before?: Topic) => isClear(said, findTopic(said, before)!.topic, before);
+    for (const said of ["Why did my profit fall?", "मुनाफ़ा क्यों घटा?", "Open the plan", "yes", "please start the plan for me right now without any more questions"]) expect(clear(said), said).toBe(true);
+    for (const said of ["My sales are good but my profit is so low, what do I do now?", "Why did my profit fall and which orders lost money because of returns?", "My courier can't take small boxes", "I want to stop my discounts", "मेरा कूरियर छोटे डिब्बे नहीं लेता", "Is my packing too expensive for a mug?"]) expect(clear(said), said).toBe(false);
+    // Right after the agent spoke, a word or two is about what it said.
+    for (const said of ["why?", "yes", "और रिटर्न?"]) expect(clear(said, "advice"), said).toBe(false);
+    expect(clear("bye", "advice")).toBe(true);
+    for (const lang of ["en", "hi"] as const) {
+      setLang(lang);
+      for (const s of suggestions({ ...shop, ticket })) expect(isClear(s.text, s.topic), s.text).toBe(true);
+    }
   });
 
   it("knows its own suggested questions, in both languages", () => {

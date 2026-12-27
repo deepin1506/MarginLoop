@@ -1,6 +1,7 @@
 import type { ActivityEntry } from "../activity";
 import type { Dispute } from "../agents/disputes";
 import type { Explanation } from "../agents/explanations";
+import type { ChatMemory } from "../helper/memory";
 import type { WordingCheck } from "../critic/critic";
 import type { EvidencePack, TicketDraft } from "../drafter/types";
 import type { BoxForecast, TrialVerification } from "@marginloop/core";
@@ -74,6 +75,8 @@ export interface Store {
   putDispute(d: Dispute): Promise<void>;
   getExplanation(id: string): Promise<Explanation | null>;
   putExplanation(x: Explanation): Promise<void>;
+  getMemory(): Promise<ChatMemory | null>;
+  putMemory(m: ChatMemory): Promise<void>;
   putActivity(e: ActivityEntry): Promise<void>;
   /** The newest entries, oldest first. */
   listActivity(limit: number): Promise<ActivityEntry[]>;

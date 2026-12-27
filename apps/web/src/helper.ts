@@ -72,6 +72,24 @@ export interface Reply {
   orders?: string[];
 }
 
+/** Said at any time, these mean the same thing. */
+const ANYTIME = /^(?:bye|hello|use|lang:.+|order:.+)$/;
+const CLEAR_WORDS = 8;
+/** A question or a wish to see something. "My courier can't take small boxes" names a cost too, but it asks for nothing. */
+const ASKS = /[?？]|(?<![\p{L}\p{M}])(?:why|what|which|how|when|where|who|is|are|did|does|do|can|show|open|tell|see|kyu|kyun|kyon|kya|kaise|kitna|kitne|kitni|kaun|kahan|dikhao|batao|kholo|क्यों|क्या|कैसे|कितना|कितने|कितनी|कौन|कहाँ|कहां|किस|किन|कब|दिखाओ|दिखाइए|दिखाएँ|बताओ|बताइए|बताएँ|खोलो|खोलिए|खोलें)(?![\p{L}\p{M}])/iu;
+/**
+ * Whether a question can be answered at once with the topic that was found in it. A long one may hold more than its
+ * topic, a sentence that only mentions a cost may be about something else, and a word or two right after the agent
+ * spoke ("why?", "yes") is about what it said. Those go to the agent.
+ */
+export function isClear(said: string, topic: Topic, before?: Topic): boolean {
+  if (ANYTIME.test(topic)) return true;
+  const words = said.trim().split(/\s+/).length;
+  if (before === "advice" && words <= 3) return false;
+  if (topic === "approve" || words <= 3) return true;
+  return words <= CLEAR_WORDS && ASKS.test(said) && !topic.startsWith("cost:");
+}
+
 /** The three biggest reasons. Beside the first, anything under ₹1 an order is too small to be called one. */
 export const biggest = (a: MarginAnalysis, fell: boolean) =>
   (fell ? a.drivers : [...a.drivers].reverse()).filter((d, i) => (fell ? -d.delta : d.delta) > (i ? 1 : 0.005)).slice(0, 3);
@@ -182,7 +200,7 @@ export function replyTo(topic: Topic, shop: Shop): Reply {
       return { lines: [t("The activity screen lists what happened, when, and who did it."), t("Anything that didn't work is there too.")], page };
     case "privacy":
       if (shop.offline) return { lines: [t("Your sheets aren't saved. They go when you close this tab."), t("In this demo, nothing leaves this computer.")] };
-      return { lines: [t("Your sheets aren't saved. They go when you close this tab."), t("When you talk to me, Google turns your voice into text. MarginLoop doesn't keep the recording."), t("Gemini, made by Google, sees the numbers it needs to write your plan and answer some questions."), t("Google may use what Gemini sees and hears to improve its products."), ...(shop.naturalVoice ? [t("When something is read aloud, Microsoft's voice service gets those words. It says it doesn't keep them.")] : [])] };
+      return { lines: [t("Your sheets aren't saved. They go when you close this tab."), t("I remember your last questions here and what you tell me about your shop. You can clear that at the top of this chat."), t("When you talk to me, Google turns your voice into text. MarginLoop doesn't keep the recording."), t("Gemini, made by Google, sees the numbers it needs to write your plan and answer some questions."), t("Google may use what Gemini sees and hears to improve its products."), ...(shop.naturalVoice ? [t("When something is read aloud, Microsoft's voice service gets those words. It says it doesn't keep them.")] : [])] };
     case "use":
       return { lines: [t("Ask me about your numbers in your own words. I can also open a screen for you."), t("I can look up one order, compare areas, give advice, or help with a complaint."), t("I can't say yes to a plan for you."), t("Try one of these questions:")], suggest: true };
     case "hello":

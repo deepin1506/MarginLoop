@@ -55,7 +55,7 @@ Read this before you present. Part 1 is what you must know, part 2 is the techno
 | Google Gen AI SDK | Google's official library for calling Gemini | Every Gemini call |
 | A2A 1.0 | An open standard for agents to talk to each other | Drilldown and TriageAgent |
 | MCP | An open standard for giving tools to AI apps | Four read-only tools with our figures |
-| Vitest | Runs automated tests | 485 checks |
+| Vitest | Runs automated tests | 506 checks |
 | npm workspaces | Keeps several packages in one repo | `core` (maths), `server` and `web` |
 
 ### On Google Cloud
@@ -63,7 +63,7 @@ Read this before you present. Part 1 is what you must know, part 2 is the techno
 | Service | What we use it for |
 |---|---|
 | Cloud Run | Runs the app, in Mumbai. It sleeps when nobody visits, so it costs almost nothing |
-| Firestore | Saves plans, tickets, complaints and activity |
+| Firestore | Saves plans, tickets, complaints, activity and what the chat remembers |
 | Secret Manager | Keeps the keys and the passcode out of the code |
 | Cloud Build and Artifact Registry | Build the app and store it for Cloud Run |
 
@@ -72,7 +72,7 @@ Read this before you present. Part 1 is what you must know, part 2 is the techno
 | Model | Job |
 |---|---|
 | `gemini-helium` | Writes the plan |
-| `gemini-4-hydrogen` | Backup for the plan. Goes first for quick jobs: translating and matching sheet columns |
+| `gemini-4-hydrogen` | Backup for the plan. Goes first for quick jobs: the chat agent, translating and matching sheet columns |
 | `gemini-decision-2` | Checks the wording |
 | `gemini-3.5-transcribe` | Turns speech into text |
 
@@ -153,3 +153,11 @@ Cover the right side and answer in your own words.
 | 23 | Is a seller's sheet private? | An uploaded sheet isn't saved, and its orders never go to TriageAgent. Gemini sees column names and a few sample values, to match the columns |
 | 24 | What doesn't work yet? | No real marketplace is connected, no real seller has tried it, one shared passcode instead of accounts, and a Hindi speaker should check the Hindi |
 | 25 | What comes next? | Try it with real sellers, add more Indian languages, and connect to marketplaces |
+
+### The agent in the chat
+
+| # | Question | Good answer |
+|---|---|---|
+| 26 | Is your AI deterministic? | The maths, the order of the workflow and the seller's yes are. The chat isn't: Gemini decides what to look up and how to say it, and our code fills in every number |
+| 27 | What makes the chat an agent? | It chooses from a list of lookups, sees what came back, and decides to look again, ask the seller something or answer. It can bring in Drilldown or TriageAgent |
+| 28 | Is it a persistent agent? | It remembers, but it doesn't run all the time. What the seller told it is saved in Firestore, so it still knows it after a restart. The seller can clear it |
