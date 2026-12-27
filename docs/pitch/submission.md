@@ -39,7 +39,7 @@ The seller can use it in English or Hindi, ask by voice, hear the answers, and s
 
 **Five sample shops.** Each has a different problem: mixed costs, breakage, a discount that is too big, dearer delivery, and a good month. In one of them the smaller box does not work, and the app says so.
 
-**Built with.** TypeScript, React, Fastify, Gemini API, Cloud Run, Firestore, A2A, MCP, Azure Speech for the reading voice.
+**Built with.** TypeScript, Node.js 22, React 19, Vite 7, Fastify 5, zod, the Google Gen AI SDK with four Gemini models (`gemini-helium`, `gemini-4-hydrogen`, `gemini-decision-2`, `gemini-3.5-transcribe`), Cloud Run, Firestore, Secret Manager, A2A 1.0, MCP and Vitest. The device's own voice reads aloud. Azure Speech is optional.
 
 **What was new in this sprint.** All of MarginLoop, and the A2A connections. Drilldown and TriageAgent existed before the sprint, and gained an A2A door during it.
 

@@ -87,7 +87,7 @@ Nothing is saved: each start begins from the first screen. It refuses to run on 
 
 ## Demo script (about 4 minutes)
 
-The slides, a script to read from and the submission text are in [`docs/pitch`](docs/pitch). This section explains what is on each screen.
+The slides, a script to read from, the video plan, a study guide and the submission text are in [`docs/pitch`](docs/pitch). This section explains what is on each screen.
 
 The app is made for sellers who don't read reports. Each screen gives one plain answer, and the next thing to do stays in view at the bottom. From opening the app to the result takes two taps: **See the plan**, then **Yes, start this plan**. **Help** explains every screen, underlined words explain themselves when tapped, and a four-card tour runs on the first visit. All the charts, tables and proof are one tap away, behind **Show details**.
 
