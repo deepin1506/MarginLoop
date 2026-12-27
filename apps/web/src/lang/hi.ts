@@ -1149,4 +1149,22 @@ export const hi: Record<string, string> = {
   "You said no to the plan. Nothing was started.": "आपने प्लान के लिए ना कहा। कुछ शुरू नहीं हुआ।",
   "MarginLoop checked the payments.": "MarginLoop ने पेमेंट जाँचे।",
   "Gemini gave advice in the chat, and MarginLoop put in your numbers.": "Gemini ने चैट में सलाह दी, और आँकड़े MarginLoop ने डाले।",
+
+  // The demo without internet
+  "Saved answer from {date}": "{date} का सेव किया जवाब",
+  "Demo without internet.": "बिना इंटरनेट का डेमो।",
+  "MarginLoop calculates the numbers now. What the AI helpers say was saved earlier, and is marked. Nothing is sent to anyone.": "आँकड़े MarginLoop अभी निकालता है। AI सहायकों के जवाब पहले से सेव हैं, और उन पर निशान है। किसी को कुछ नहीं भेजा जाता।",
+  "In this demo nothing is sent. Your yes shows the ticket TriageAgent filed that day.": "इस डेमो में कुछ नहीं भेजा जाता। हाँ कहने पर वही टिकट दिखेगा जो TriageAgent ने उस दिन दर्ज किया था।",
+  "Saved answers": "सेव किए जवाब",
+  "This is a saved answer.": "यह सेव किया जवाब है।",
+  "Opening Drilldown's saved answer.": "Drilldown का सेव किया जवाब खुल रहा है।",
+  "There is no saved answer to this question. Drilldown needs the internet for it.": "इस सवाल का सेव किया जवाब नहीं है। इसके लिए Drilldown को इंटरनेट चाहिए।",
+  "Chrome couldn't download this language. Connect to the internet and try again.": "Chrome यह भाषा डाउनलोड नहीं कर पाया। इंटरनेट चालू करके फिर कोशिश करें।",
+  "Chrome turns your voice into text on this computer. It isn't sent anywhere.": "Chrome इसी कंप्यूटर पर आपकी आवाज़ को लिखाई में बदलता है। वह कहीं नहीं भेजी जाती।",
+  "Downloading…": "डाउनलोड हो रहा है…",
+  "Get talking without internet": "बिना इंटरनेट बोलना चालू करें",
+  "Chrome downloads your language once. This needs internet, and takes a minute.": "Chrome आपकी भाषा एक बार डाउनलोड करता है। इसके लिए इंटरनेट चाहिए, और एक मिनट लगता है।",
+  "Talking without internet works only in Chrome on a computer. Type your question instead.": "बिना इंटरनेट बोलना सिर्फ़ कंप्यूटर के Chrome में चलता है। अपना सवाल लिखकर पूछें।",
+  "In this demo, nothing leaves this computer.": "इस डेमो में कुछ भी इस कंप्यूटर से बाहर नहीं जाता।",
+  "Everything done in this demo, and by whom. It goes when the demo stops.": "इस डेमो में क्या-क्या हुआ और किसने किया। डेमो बंद होने पर यह मिट जाता है।",
 };

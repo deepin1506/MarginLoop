@@ -67,6 +67,7 @@ export interface Ticket {
   status: "open" | "trial_met" | "trial_not_met" | "awaiting_settlements";
   title: string;
   draft: TicketDraft;
+  drafter: { kind: "gemini" | "fake"; model: string };
   evidenceOrderIds: string[];
   target: Proposal["target"];
   verification?: { verifiedAt: string; verdictReason: string };
@@ -94,6 +95,8 @@ export interface Health {
   voice?: boolean;
   /** Whether it reads aloud with a natural voice, or the device's own. */
   naturalVoice?: boolean;
+  /** Only in the demo without internet: when each AI helper's saved answers are from. */
+  saved?: { plan: string; triageagent: string; drilldown: string };
 }
 
 export interface DisputeRequest {
@@ -158,7 +161,7 @@ export interface AgentsInfo {
   helpers: { id: "writer" | "checker" | "columns"; model: string | null; on: boolean; last: LastJob | null }[];
   agents: {
     id: "triageagent" | "drilldown";
-    status: "not_set_up" | "unchecked" | "connected" | "unreachable" | "key" | "card" | "lost" | "answer";
+    status: "not_set_up" | "saved" | "unchecked" | "connected" | "unreachable" | "key" | "card" | "lost" | "answer";
     why?: string;
     host?: string;
     card?: { name: string; description: string; version: string; protocolVersion: string; skills: { id: string; name: string; description: string }[] };

@@ -26,6 +26,8 @@ export interface Config {
   passcode?: string;
   /** The agent that prepares disputes. Off unless both are set. */
   triageAgent?: { url: string; key: string };
+  /** Saved answers from the AI helpers, for showing the app without internet. No key is used then. */
+  demoFile?: string;
   /** The agent that explains why a figure moved. Off unless both are set. */
   drilldown?: { url: string; key: string };
 }
@@ -36,6 +38,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const passcode = env.APP_PASSCODE?.trim() || undefined;
   // Cloud Run sets K_SERVICE. Never put an app there that anyone could approve tickets in.
   if (env.K_SERVICE && !passcode) throw new Error("Set APP_PASSCODE before running on Cloud Run");
+  const demo = env.DEMO === "1";
+  if (demo && env.K_SERVICE) throw new Error("DEMO replays saved answers, so it never runs on Cloud Run");
   const thinking = (env.GEMINI_THINKING || "low") as Thinking;
   if (!THINKING_LEVELS.includes(thinking)) throw new Error(`GEMINI_THINKING must be one of ${THINKING_LEVELS.join(", ")}`);
   const agent = (name: string) => {
@@ -49,13 +53,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!speechKey !== !speechRegion) throw new Error("Set both AZURE_SPEECH_KEY and AZURE_SPEECH_REGION, or neither");
   if (speechRegion && !/^[a-z0-9]+$/.test(speechRegion)) throw new Error("AZURE_SPEECH_REGION must be a region name such as centralindia");
   return {
-    port: Number(env.PORT ?? 8080),
+    port: Number(env.PORT ?? (demo ? 8088 : 8080)), // its own port, so it can run beside the usual one
     // Without a passcode, only this computer can open the app. Otherwise anyone on the same Wi-Fi could.
     host: env.HOST ?? (passcode ? "0.0.0.0" : "127.0.0.1"),
     fixturesDir: env.FIXTURES_DIR ?? join(root, "fixtures"),
     promptsDir: env.PROMPTS_DIR ?? join(root, "prompts"),
     webDist: env.WEB_DIST ?? join(root, "apps", "web", "dist"),
-    store: (env.STORE as Config["store"]) ?? "file",
+    store: demo ? "memory" : ((env.STORE as Config["store"]) ?? "file"), // every demo starts from the beginning
     dataFile: env.DATA_FILE ?? join(root, ".data", "store.json"),
     firestore: { projectId: env.GOOGLE_CLOUD_PROJECT, databaseId: env.FIRESTORE_DATABASE },
     drafter: (env.DRAFTER as Config["drafter"]) ?? "auto",
@@ -78,6 +82,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     // What visitors type to open the web app. Unset means open, which is only allowed off Cloud Run.
     passcode,
+    demoFile: demo ? join(root, "demo", "saved-answers.json") : undefined,
     // Each key is the other agent's own: TriageAgent's API_KEY, Drilldown's A2A_API_KEY. From Secret Manager on Cloud Run.
     triageAgent: agent("TRIAGE_AGENT"),
     drilldown: agent("DRILLDOWN"),

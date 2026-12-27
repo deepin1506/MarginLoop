@@ -5,6 +5,7 @@ import { useExplain } from "../explain";
 import type { ComponentKey, DimensionKey, Explanation } from "../types";
 import { clockTime } from "../format";
 import { t, tr } from "../i18n";
+import { SavedMark } from "../saved";
 import { InMyLanguage } from "./language";
 import { RowBones, Spinner } from "./loading";
 import { useToast } from "./toast";
@@ -67,7 +68,7 @@ export function ExplainCard({ onLook }: { onLook: (component: ComponentKey, spli
             )}
           </InMyLanguage>
           <p className="small muted">
-            {x.result.writtenBy === "gemini" ? t("Written by Gemini ({model}) for Drilldown.", { model: x.result.model ?? "" }) : t("Built from the numbers by Drilldown, without AI wording.")} {t("MarginLoop checked every number against its own.")}
+            {x.result.writtenBy === "gemini" ? t("Written by Gemini ({model}) for Drilldown.", { model: x.result.model ?? "" }) : t("Built from the numbers by Drilldown, without AI wording.")} {t("MarginLoop checked every number against its own.")} <SavedMark of="drilldown" />
           </p>
           <div className="explain-next">
             {x.result.lookAt && open.id !== "profit" && (

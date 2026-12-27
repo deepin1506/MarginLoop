@@ -38,6 +38,8 @@ export class Activity {
     private readonly store: Pick<Store, "putActivity" | "listActivity">,
     private readonly now: () => Date = () => new Date(),
     private readonly onError: (err: unknown) => void = () => {},
+    /** What the AI helpers say is replayed, so their lines say so. */
+    private readonly replayed = false,
   ) {}
 
   private load(): Promise<ActivityEntry[]> {
@@ -57,7 +59,9 @@ export class Activity {
       if (this.lastProblem.size > 100) this.lastProblem.clear();
       this.lastProblem.set(e.text, at.getTime());
     }
-    const entry: ActivityEntry = { ...e, id: `${at.getTime().toString(36)}-${randomBytes(4).toString("hex")}`, at: at.toISOString() };
+    const saved = this.replayed && e.tone === "done" && e.who !== "seller" && e.who !== "marginloop";
+    const text = saved ? `${e.text} This is a saved answer.` : e.text;
+    const entry: ActivityEntry = { ...e, text, id: `${at.getTime().toString(36)}-${randomBytes(4).toString("hex")}`, at: at.toISOString() };
     try {
       const list = await this.load();
       list.push(entry);

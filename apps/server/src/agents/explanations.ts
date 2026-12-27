@@ -45,6 +45,7 @@ const PROGRESS: Record<string, string> = {
   checking: "Drilldown is checking every number.",
 };
 const CONTACTING = "Contacting Drilldown.";
+const OPENING = "Opening Drilldown's saved answer.";
 const REWRITE = "Drilldown sent it back to Gemini for a second try.";
 
 export class Explanations {
@@ -125,10 +126,10 @@ export class Explanations {
     const orders = this.engine.base.settledOrders + this.engine.cur.settledOrders;
     const started = Date.now();
     const giveUpMs = this.opts.giveUpMs ?? 120_000;
-    this.step(x, `MarginLoop added up ${orders} settled orders. Only the totals go to Drilldown.`);
+    if (!this.agent!.saved) this.step(x, `MarginLoop added up ${orders} settled orders. Only the totals go to Drilldown.`);
     try {
       await this.store.putExplanation(x);
-      this.step(x, CONTACTING);
+      this.step(x, this.agent!.saved ? OPENING : CONTACTING);
       let reply: AgentReply;
       try {
         reply = await this.once(x, request);

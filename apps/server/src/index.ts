@@ -1,6 +1,7 @@
 import { A2AAgent } from "./agents/a2a-client";
 import { buildApp } from "./app";
 import { loadConfig, type Config } from "./config";
+import { demoDeps } from "./demo";
 import { GeminiCritic, type Critic } from "./critic/critic";
 import { FakeDrafter } from "./drafter/fake";
 import { FallbackDrafter } from "./drafter/fallback";
@@ -77,10 +78,8 @@ function makeCritic(cfg: Config): Critic | undefined {
 
 const cfg = loadConfig();
 const engine = new Engine(cfg.fixturesDir);
-const helper = makeHelper(cfg);
-const app = await buildApp({
-  engine,
-  store: await makeStore(cfg),
+const helper = cfg.demoFile ? {} : makeHelper(cfg);
+const online = () => ({
   drafter: makeDrafter(cfg),
   critic: makeCritic(cfg),
   mapper: makeMapper(cfg),
@@ -89,12 +88,18 @@ const app = await buildApp({
   triageAgent: cfg.triageAgent && new A2AAgent({ name: "TriageAgent", ...cfg.triageAgent }),
   // Its host needs about a minute to wake it up, so it gets a little longer than the others.
   drilldown: cfg.drilldown && new A2AAgent({ name: "Drilldown", ...cfg.drilldown, wakeMs: 110_000 }),
+});
+const app = await buildApp({
+  engine,
+  store: await makeStore(cfg),
+  ...(cfg.demoFile ? demoDeps(cfg.demoFile) : online()),
   webDist: cfg.webDist,
   mcp: cfg.mcp,
   auth: { passcode: cfg.passcode },
-  logger: true,
+  logger: !cfg.demoFile,
 });
 await app.listen({ port: cfg.port, host: cfg.host });
-console.log(
+if (cfg.demoFile) console.log(`\nMarginLoop demo, no internet needed: http://localhost:${cfg.port}\n  The numbers are calculated now. What the AI helpers say was saved earlier, and is marked.\n  Stop it with Ctrl+C. Each start begins from the first screen.\n`);
+else console.log(
   `\nMarginLoop: http://localhost:${cfg.port}\n  Speaking to it: ${helper.transcribe ? "on" : "OFF, because GEMINI_API_KEY isn't set"}\n  Reading aloud: ${helper.say ? "natural voice" : "the device's own voice"}\n`,
 );

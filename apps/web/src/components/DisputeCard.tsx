@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useDispute } from "../dispute";
 import { dateTime, inr } from "../format";
 import { stop, t, tr } from "../i18n";
+import { isSavedDemo, SavedMark } from "../saved";
 import type { Dispute } from "../types";
 import { InMyLanguage } from "./language";
 import { BusyButton, RowBones, Spinner } from "./loading";
@@ -74,10 +75,10 @@ export function DisputeCard({ defaultApprover }: { defaultApprover: string }) {
 
       {d?.state === "awaiting_approval" && d.proposal && (
         <div className="dispute-review">
-          <h3>{t("Read the complaint first")}</h3>
+          <h3>{t("Read the complaint first")} <SavedMark of="triageagent" /></h3>
           <TicketText p={d.proposal} />
           <p className="small">{t("Every order and amount matches what MarginLoop sent. The wording is TriageAgent's, so read it before you approve.")}</p>
-          <p className="muted small">{t("This goes into TriageAgent's practice ticket system, not to a real marketplace.")}</p>
+          <p className="muted small">{isSavedDemo() ? t("In this demo nothing is sent. Your yes shows the ticket TriageAgent filed that day.") : t("This goes into TriageAgent's practice ticket system, not to a real marketplace.")}</p>
           <div className="actions">
             <label>
               {t("Your name")} <input value={approver} maxLength={80} onChange={(e) => setApprover(e.target.value)} />
@@ -93,7 +94,7 @@ export function DisputeCard({ defaultApprover }: { defaultApprover: string }) {
           <div className="badge ok" role="status">
             <b>{t("Filed as {id} in TriageAgent's practice system.", { id: d.ticket.number })}</b>{" "}
             {t(d.ticket.assigned ? "It's with {team}." : "It hasn't been passed to {team} yet.", { team: d.ticket.team })} {t("Approved by {name}.", { name: d.approvedBy ?? "" })}{" "}
-            {t("No real marketplace was contacted.")}
+            {t("No real marketplace was contacted.")} <SavedMark of="triageagent" />
           </div>
           {d.proposal && (
             <details>

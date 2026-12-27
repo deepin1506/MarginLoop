@@ -56,6 +56,8 @@ export interface Shop {
   isUpload: boolean;
   /** Answers are read aloud by a voice from Microsoft, not by the device. */
   naturalVoice?: boolean;
+  /** The demo without internet, where nothing leaves this computer. */
+  offline?: boolean;
 }
 export interface Reply {
   /** One idea per line, ready to show and to read aloud. */
@@ -177,6 +179,7 @@ export function replyTo(topic: Topic, shop: Shop): Reply {
     case "activity":
       return { lines: [t("The activity screen lists what happened, when, and who did it."), t("Anything that didn't work is there too.")], page };
     case "privacy":
+      if (shop.offline) return { lines: [t("Your sheets aren't saved. They go when you close this tab."), t("In this demo, nothing leaves this computer.")] };
       return { lines: [t("Your sheets aren't saved. They go when you close this tab."), t("When you talk to me, Google turns your voice into text. MarginLoop doesn't keep the recording."), t("Gemini, made by Google, sees the numbers it needs to write your plan and answer some questions."), t("Google may use what Gemini sees and hears to improve its products."), ...(shop.naturalVoice ? [t("When something is read aloud, Microsoft's voice service gets those words. It says it doesn't keep them.")] : [])] };
     case "use":
       return { lines: [t("Ask me about your numbers in your own words. I can also open a screen for you."), t("I can look up one order, compare areas, give advice, or help with a complaint."), t("I can't say yes to a plan for you."), t("Try one of these questions:")], suggest: true };

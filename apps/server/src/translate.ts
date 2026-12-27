@@ -16,7 +16,7 @@ export interface Translated {
 }
 
 /** Same length and order as the sentences it was given. */
-export type TranslateSentences = (sentences: string[], language: string) => Promise<string[]>;
+export type TranslateSentences = (sentences: string[], language: string, code?: TranslationLang) => Promise<string[]>;
 
 const CODE = /[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*[-_][A-Za-z0-9]*[A-Z0-9][A-Za-z0-9]*/g;
 const NUMBER = /([-−]\s?)?(₹\s?)?(\d[\d,]*(?:\.\d+)?)(\s?%)?/g;
@@ -76,7 +76,7 @@ export class Translations {
       const missing = all.filter((s) => !this.kept.has(key(s)));
       if (!missing.length) break;
       try {
-        const answers = await this.ask(missing, TRANSLATION_LANGUAGES[lang]);
+        const answers = await this.ask(missing, TRANSLATION_LANGUAGES[lang], lang);
         if (answers.length !== missing.length) continue; // it can't be told which is which
         missing.forEach((s, n) => faithful(s, answers[n]!) && this.keep(key(s), answers[n]!.trim()));
       } catch (err) {

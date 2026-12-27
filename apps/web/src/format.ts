@@ -25,6 +25,7 @@ export function pct(n: number, digits = 0): string {
 
 export const dateTime = (iso: string) => new Date(iso).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 export const clockTime = (iso: string) => new Date(iso).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit", second: "2-digit" });
+export const shortDate = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
 export const timeOfDay = (iso: string) => new Date(iso).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
 /** "Today", "Yesterday", or the date. */
 export function dayName(iso: string, now = new Date()): string {

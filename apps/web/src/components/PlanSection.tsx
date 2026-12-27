@@ -7,6 +7,7 @@ import { api, ApiError, messageOf, savedDraft } from "../api";
 import { fixState } from "../fix";
 import { dateTime, inr } from "../format";
 import { t, tr } from "../i18n";
+import { SavedMark } from "../saved";
 import { waitForDraft } from "../gemini-draft";
 import { InMyLanguage, say, type AiText } from "./language";
 import { Listen } from "./Listen";
@@ -245,13 +246,13 @@ export function PlanSection({ active, forecast: f, isUpload, health, ticket, onT
 
       {shown && (ticket || proposal?.status !== "rejected") && (
         <section className="card review">
-          <h2>{ticket && !waitingForYes ? t("The plan you said yes to") : t("Your plan")}</h2>
+          <h2>{ticket && !waitingForYes ? t("The plan you said yes to") : t("Your plan")} {(shown === ticket?.draft ? ticket.drafter : proposal?.drafter)?.kind === "gemini" && <SavedMark of="plan" />}</h2>
           {proposal?.notice && <p className="badge warn">{tr(proposal.notice)}</p>}
 
           {gemini?.state === "writing" && <GeminiWriting startedAt={gemini.startedAt} reconnecting={gemini.reconnecting} />}
           {gemini?.state === "ready" && (
             <div className="badge ok gemini-ready" role="status">
-              <span>{t("Gemini wrote its own version, and it passed the checks.")}</span>
+              <span>{t("Gemini wrote its own version, and it passed the checks.")} <SavedMark of="plan" /></span>
               <button
                 onClick={() => {
                   setProposal(gemini.proposal);

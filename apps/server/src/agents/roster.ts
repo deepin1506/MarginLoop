@@ -20,7 +20,7 @@ export interface Helper {
 export type AgentId = "triageagent" | "drilldown";
 export interface ConnectedAgent {
   id: AgentId;
-  status: "not_set_up" | "unchecked" | "connected" | AgentErrorKind;
+  status: "not_set_up" | "saved" | "unchecked" | "connected" | AgentErrorKind;
   /** Why it isn't connected, in our own words. */
   why?: string;
   host?: string;
@@ -89,6 +89,7 @@ export class Roster {
   private agent(id: AgentId, last: LastJob | null): ConnectedAgent {
     const other = this.others[id];
     if (!other) return { id, status: "not_set_up", last };
+    if (other.saved) return { id, status: "saved", last };
     return { id, host: new URL(other.origin).host, ...this.seen[id], last };
   }
 
@@ -99,7 +100,7 @@ export class Roster {
 
   private checkOne(id: AgentId): Promise<void> | undefined {
     const other = this.others[id];
-    if (!other || this.checking.has(id)) return this.checking.get(id);
+    if (!other || other.saved || this.checking.has(id)) return this.checking.get(id);
     const check = other
       .check(CHECK_MS)
       .then(

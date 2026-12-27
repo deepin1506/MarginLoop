@@ -9,6 +9,7 @@ import { Explanations } from "./agents/explanations";
 import { Roster } from "./agents/roster";
 import { registerAuth, type AuthOptions } from "./auth";
 import type { Critic } from "./critic/critic";
+import type { SavedDates } from "./demo";
 import { DraftJobs, MAX_WAIT_MS } from "./draft-jobs";
 import type { Drafter, TicketDraft } from "./drafter/types";
 import type { Engine } from "./engine";
@@ -35,6 +36,7 @@ export interface AppDeps {
   drilldown?: A2AAgent; // explains why a figure moved, over A2A. Not connected when unset
   translate?: TranslateSentences; // puts AI-written text into the seller's language. It stays in English when unset
   helper?: HelperDeps; // hears spoken questions and sorts unusual ones. Typing and the usual questions work without it
+  saved?: SavedDates; // what the AI helpers say is replayed, from these dates (demo.ts)
   disputes?: Pick<DisputeOptions, "pollMs" | "giveUpMs">; // shorter waits for other agents, for tests
   logger?: boolean;
   now?: () => Date;
@@ -72,7 +74,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { engine } = deps;
   const uploads = new Uploads(engine, deps.drafter, deps.mapper ?? new NameMapper(), deps.now, deps.critic);
   const drafts = new DraftJobs(undefined, (err) => app.log.error(err));
-  const activity = new Activity(deps.store, deps.now, (err) => app.log.error(err));
+  const activity = new Activity(deps.store, deps.now, (err) => app.log.error(err), deps.saved !== undefined);
   const demo: Dataset = { id: "demo", engine, workflow: new Workflow(engine, deps.store, deps.drafter, deps.now, deps.critic), told: [], notes: [], files: [], activity };
 
   const disputes = new Disputes(engine, deps.store, deps.triageAgent, {
@@ -147,6 +149,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     seller: engine.ds.seller.name,
     voice: deps.helper?.transcribe !== undefined,
     naturalVoice: deps.helper?.say !== undefined,
+    saved: deps.saved,
   }));
 
   app.get("/api/dataset", async (req) => {

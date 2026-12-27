@@ -6,6 +6,7 @@ import { dayName, timeOfDay } from "../format";
 import { t, tr } from "../i18n";
 import type { ActivityEntry } from "../types";
 import { RowBones } from "./loading";
+import { isSavedDemo } from "../saved";
 import { Icon, PageHead, type IconName, type PageId } from "./ui";
 
 const WHO: Record<ActivityEntry["who"], { name: string; icon: IconName }> = {
@@ -63,7 +64,7 @@ export function ActivitySection({ active, isUpload }: { active: boolean; isUploa
   return (
     <>
       <PageHead title={t("What happened")}>
-        {isUpload ? t("Everything done with your sheets, and by whom. It goes when you close this tab.") : t("Everything done in this shop, and by whom. It stays here after you close the app.")}
+        {isUpload ? t("Everything done with your sheets, and by whom. It goes when you close this tab.") : isSavedDemo() ? t("Everything done in this demo, and by whom. It goes when the demo stops.") : t("Everything done in this shop, and by whom. It stays here after you close the app.")}
       </PageHead>
       {error && <p className="badge bad" role="alert">{tr(error)} <button className="link" onClick={() => void load()}>{t("Try again")}</button></p>}
       <div className="log-filter" role="group" aria-label={t("Show")}>

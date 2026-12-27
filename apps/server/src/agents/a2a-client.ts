@@ -72,6 +72,8 @@ const STATES: Partial<Record<TaskState, AgentReply["state"]>> = {
 export class A2AAgent {
   readonly name: string;
   readonly origin: string;
+  /** Replays saved answers instead of connecting (demo.ts). */
+  readonly saved: boolean = false;
   private readonly key: string;
   private readonly fetchImpl: typeof fetch;
   private readonly wakeMs: number;

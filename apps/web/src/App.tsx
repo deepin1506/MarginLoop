@@ -15,6 +15,7 @@ import { UploadPanel } from "./components/UploadPanel";
 import { VerifySection } from "./components/VerifySection";
 import { inr } from "./format";
 import { t, tr } from "./i18n";
+import { SavedBanner, setSaved } from "./saved";
 import { stopSpeaking, setNaturalVoice } from "./voice";
 import type { BoxForecast, DatasetInfo, Health, MarginAnalysis, Ticket } from "./types";
 
@@ -81,6 +82,7 @@ export function App() {
       if (turn !== latest.current) return false;
       setTicket(saved.tickets[0] ?? null);
       setNaturalVoice(health.naturalVoice === true);
+      setSaved(health.saved);
       setData({ health, info, analysis, forecast });
       return true;
     } catch (e) {
@@ -203,6 +205,7 @@ export function App() {
       </header>
 
       <main className="main">
+        {data && <SavedBanner />}
         {notice && <p className="badge warn" role="status">{tr(notice)}</p>}
         {error && (
           <div className="badge bad" role="alert">
@@ -246,7 +249,7 @@ export function App() {
         )}
       </main>
       {asking && data && (
-        <Chat shop={{ analysis: data.analysis, forecast: data.forecast, ticket, isUpload, naturalVoice: data.health.naturalVoice }} voice={data.health.voice === true} page={step} onClose={stopAsking} onUpload={upload} onTicket={setTicket} />
+        <Chat shop={{ analysis: data.analysis, forecast: data.forecast, ticket, isUpload, naturalVoice: data.health.naturalVoice, offline: data.health.saved !== undefined }} voice={data.health.voice ? "server" : data.health.saved ? "device" : null} page={step} onClose={stopAsking} onUpload={upload} onTicket={setTicket} />
       )}
     </div>
     </HelpProvider>

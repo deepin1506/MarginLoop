@@ -80,16 +80,50 @@ export interface Recording {
   cancel: () => void;
   /** The WAV file, or null when nothing was said or it was cancelled. */
   sound: Promise<ArrayBuffer | null>;
+  /** What the browser itself made out, once it has caught up with the end. Empty where it can't do that. */
+  words: Promise<string>;
 }
 
 interface Hearing {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
+  processLocally?: boolean;
+  onend: (() => void) | null;
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
   onerror: (() => void) | null;
   start: (track?: MediaStreamTrack) => void;
   stop: () => void;
+}
+
+interface HearingClass {
+  new (): Hearing;
+  available?: (o: { langs: string[]; processLocally: boolean }) => Promise<string>;
+  install?: (o: { langs: string[]; processLocally: boolean }) => Promise<boolean>;
+}
+const hearingClass = () => (window as unknown as { webkitSpeechRecognition?: HearingClass }).webkitSpeechRecognition;
+
+/** Chrome has no Indian English for this, so American English does the job. */
+const onDevice = () => ({ langs: [currentLang() === "hi" ? "hi-IN" : "en-US"], processLocally: true });
+
+/** Whether this browser can turn the seller's language into text without internet. */
+export async function deviceHearing(): Promise<"ready" | "needs_download" | "no"> {
+  try {
+    const state = canHearLive() ? await hearingClass()?.available?.(onDevice()) : undefined;
+    return state === "available" ? "ready" : state === "downloadable" || state === "downloading" ? "needs_download" : "no";
+  } catch {
+    return "no";
+  }
+}
+
+/** Chrome downloads the language once, and needs internet for that. Call this in a tap. */
+export async function getDeviceHearing(): Promise<void> {
+  try {
+    if (await hearingClass()?.install?.(onDevice())) return;
+  } catch {
+    /* said below */
+  }
+  throw new VoiceError("Chrome couldn't download this language. Connect to the internet and try again.");
 }
 
 /** Everything heard so far, as one line. */
@@ -105,24 +139,34 @@ function canHearLive(): boolean {
   return "webkitSpeechRecognition" in window && about?.mobile === false && about.brands.some((b) => b.brand === "Google Chrome");
 }
 
+/** How long the last words may take after the seller stops. */
+const LAST_WORDS_MS = 2500;
+
 /** Shows words as they're said. The recording is still what counts, so nothing is lost when this doesn't work. */
-function hearLive(track: MediaStreamTrack | undefined, onWords: (text: string) => void): () => void {
-  if (!track || !canHearLive()) return () => {};
+function hearLive(track: MediaStreamTrack | undefined, local: boolean, onWords: (text: string) => void): () => Promise<string> {
+  let heard = "";
+  if (!track || !canHearLive()) return async () => "";
   try {
-    const hearing = new (window as unknown as { webkitSpeechRecognition: new () => Hearing }).webkitSpeechRecognition();
-    hearing.lang = currentLang() === "hi" ? "hi-IN" : "en-IN";
+    const hearing = new (hearingClass()!)();
+    hearing.lang = local ? onDevice().langs[0]! : currentLang() === "hi" ? "hi-IN" : "en-IN";
+    if (local) hearing.processLocally = true;
+    const ended = new Promise<void>((resolve) => (hearing.onend = resolve));
     hearing.continuous = true;
     hearing.interimResults = true;
-    hearing.onresult = (e) => onWords(wordsSoFar(e.results));
+    hearing.onresult = (e) => onWords((heard = wordsSoFar(e.results)));
     hearing.onerror = () => {}; // the words then show once the recording is written down
     hearing.start(track);
-    return () => hearing.stop();
+    return async () => {
+      hearing.stop();
+      await Promise.race([ended, new Promise((r) => setTimeout(r, LAST_WORDS_MS))]);
+      return heard;
+    };
   } catch {
-    return () => {};
+    return async () => "";
   }
 }
 
-export async function record(onLoudness: (x: number) => void, onWords: (text: string) => void = () => {}): Promise<Recording> {
+export async function record(onLoudness: (x: number) => void, onWords: (text: string) => void = () => {}, local = false): Promise<Recording> {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
     throw new VoiceError("This browser can't use the microphone here. Type your question instead.");
   }
@@ -162,11 +206,13 @@ export async function record(onLoudness: (x: number) => void, onWords: (text: st
     }, 100);
     mic.getAudioTracks()[0]?.addEventListener("ended", stopRecorder); // unplugged, or a phone call came in
 
-    let stopWords = () => {};
+    let stopWords = async () => "";
+    let toldWords: (text: string) => void;
+    const words = new Promise<string>((resolve) => (toldWords = resolve));
     const sound = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
       .then(async () => {
         clearInterval(timer);
-        stopWords();
+        void stopWords().then(toldWords!);
         release();
         if (thrownAway || (!listener.heard && !early)) return null;
         const all = await new Blob(pieces, { type: recorder.mimeType }).arrayBuffer();
@@ -179,7 +225,7 @@ export async function record(onLoudness: (x: number) => void, onWords: (text: st
       })
       .finally(() => void sounds.close());
     recorder.start();
-    stopWords = hearLive(mic.getAudioTracks()[0], onWords);
+    stopWords = hearLive(mic.getAudioTracks()[0], local, onWords);
     return {
       finish: () => {
         early = true; // a soft voice may not have reached the meter's limit
@@ -190,6 +236,7 @@ export async function record(onLoudness: (x: number) => void, onWords: (text: st
         stopRecorder();
       },
       sound,
+      words,
     };
   } catch {
     release();

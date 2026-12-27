@@ -35,7 +35,8 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 441 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper, the activity log) |
+| `npm run demo` | [The demo without internet](#demo-without-internet) |
+| `npm test` | 447 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper, the activity log, the demo without internet) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
@@ -47,6 +48,24 @@ Other commands:
 | `npm run gemini:models` | List models your `GEMINI_API_KEY` can call |
 
 With no `GEMINI_API_KEY`, ticket drafting uses the **offline template**, the same deterministic test double the automated checks use. The UI labels which drafter wrote each draft. To use Gemini, run `GEMINI_API_KEY=… npm start`. See [Gemini](#gemini) below.
+
+## Demo without internet
+
+```bash
+npm run demo
+```
+
+Open http://localhost:8088. It needs no key and no connection, and it can run beside the usual app.
+
+- **Calculated now:** every figure, the forecast, the trial result and the checks.
+- **Saved earlier:** what the AI helpers say. These are real answers about the sample shop, kept with their dates in [`demo/saved-answers.json`](demo/saved-answers.json): Gemini's plan and its wording check, TriageAgent's complaint and practice ticket, and Drilldown's answers on profit and on shipping.
+- **Marked:** each one shows "Saved answer from" and its date, a line on top says this is the demo, and the helpers are never shown as connected.
+- **Checked again:** saved answers go through the same checks as new ones. If the numbers stopped matching, the answer would be refused.
+- **Not available:** Drilldown's answers on discounts and returns, and open advice. The app says so.
+- **Hindi:** the saved answers were translated by hand.
+- **Talking:** works in Chrome on a computer. The first time, open **Ask** while you have internet and press **Get talking without internet**, once for each language. Chrome then understands speech on the computer itself. Without that, type or tap the ready questions.
+
+Nothing is saved: each start begins from the first screen. It refuses to run on Cloud Run.
 
 ## Demo script (about 4 minutes)
 
@@ -372,6 +391,7 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | POST | `/api/helper/lookup` | `{ topic }`, such as `area:shipping`, `worst` or `order:2610 2` → figures from single orders |
 | POST | `/api/helper/say` | `{ text, lang }` → an MP3, up to 600 characters |
 | POST | `/api/helper/topic` | `{ question, lang, before }` → `{ topic }`, always one from a fixed list. For `advice`, also `{ answer, values }` |
+| GET | `/api/activity` | What happened, newest first: `{ entries }`, at most 200 |
 | GET | `/api/agents` | The AI helpers and connected agents, with their last jobs |
 | POST | `/api/agents/check` | Reads each agent's card and tries its key |
 | POST | `/mcp` | The MCP tools above, for other agents. Needs the key when `MCP_API_KEY` is set |

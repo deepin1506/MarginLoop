@@ -10,8 +10,9 @@ import { inr } from "../format";
 import { currentLang, setLang, stop, t, tr } from "../i18n";
 import { findTopic } from "../lang/heard";
 import { answerOf } from "../result";
+import { SavedMark } from "../saved";
 import type { Lookup, Ticket, TrialVerification } from "../types";
-import { allowSpeaking, chime, messageOfVoice, record, speak, stopSpeaking, VoiceError, type Recording } from "../voice";
+import { allowSpeaking, chime, deviceHearing, getDeviceHearing, messageOfVoice, record, speak, stopSpeaking, VoiceError, type Recording } from "../voice";
 import { Live } from "./ExplainCard";
 import { InMyLanguage } from "./language";
 import { Listen } from "./Listen";
@@ -80,9 +81,12 @@ export function AskButton({ open, onOpen }: { open: boolean; onOpen: () => void 
   );
 }
 
+/** What turns speech into text: Google's model, Chrome itself in the demo without internet, or nothing. */
+type Voice = "server" | "device" | null;
+
 interface Props {
   shop: Shop;
-  voice: boolean;
+  voice: Voice;
   page: PageId;
   onClose: () => void;
   onUpload: () => void;
@@ -364,7 +368,7 @@ function Complain({ onGo }: { onGo: () => void }) {
       {d?.state === "filing" && <p className="waiting" role="status"><Spinner /> {t("Approved. TriageAgent is filing the ticket.")}</p>}
       {d?.state === "awaiting_approval" && (
         <>
-          <p role="status">{t("Your complaint is ready. Read it, then say yes or no there.")}</p>
+          <p role="status">{t("Your complaint is ready. Read it, then say yes or no there.")} <SavedMark of="triageagent" /></p>
           <button className="primary" onClick={onGo}>{t("Read my complaint")}</button>
         </>
       )}
@@ -429,7 +433,7 @@ function Dig({ question, auto }: { question: string; auto: boolean }) {
               <blockquote className="agent-quote">
                 <b>{t("Drilldown says:")}</b>
                 <p>{answer}</p>
-                <p className="small muted">{t("MarginLoop checked every number against its own.")}</p>
+                <p className="small muted">{t("MarginLoop checked every number against its own.")} <SavedMark of="drilldown" /></p>
                 <Listen id={`chat-drilldown-${question}`} text={answer} />
               </blockquote>
             );
@@ -443,7 +447,7 @@ function Dig({ question, auto }: { question: string; auto: boolean }) {
 type Mic = { state: "off" } | { state: "starting" } | { state: "listening"; recording: Recording } | { state: "writing" };
 
 interface ComposerProps {
-  voice: boolean;
+  voice: Voice;
   onAsk: (text: string, aloud: boolean) => void;
   /** The seller used the button, so someone is there. */
   onTap: () => void;
@@ -529,6 +533,7 @@ function Composer({ voice, onAsk, onTap, again, ended, onWords, handsFree, onHan
     const recording = await record(
       (x) => loudness.current?.style.setProperty("--loud", String(Math.min(1, x * 9))),
       (words) => open && here.current && onWords((live = words)),
+      voice === "device",
     );
     if (!here.current) return recording.cancel(), "";
     running.current = recording;
@@ -549,7 +554,7 @@ function Composer({ voice, onAsk, onTap, again, ended, onWords, handsFree, onHan
       let heard = "";
       let failed: unknown;
       try {
-        heard = (await api.sound<{ text: string }>(`/api/helper/hear?lang=${currentLang()}`, sound)).text;
+        heard = voice === "device" ? await recording.words : (await api.sound<{ text: string }>(`/api/helper/hear?lang=${currentLang()}`, sound)).text;
       } catch (e) {
         failed = e;
       }
@@ -573,11 +578,34 @@ function Composer({ voice, onAsk, onTap, again, ended, onWords, handsFree, onHan
     onAsk(question, false);
   };
 
+  // The language decides what Chrome needs, so a change of language looks again.
+  const lang = currentLang();
+  const [device, setDevice] = useState<"looking" | "ready" | "needs_download" | "downloading" | "no">("looking");
+  useEffect(() => {
+    if (voice !== "device") return;
+    let current = true;
+    setDevice("looking");
+    void deviceHearing().then((x) => current && setDevice(x));
+    return () => void (current = false);
+  }, [voice, lang]);
+  const download = async () => {
+    setProblem(null);
+    setDevice("downloading");
+    try {
+      await getDeviceHearing();
+    } catch (e) {
+      if (here.current) setProblem((e as Error).message);
+    }
+    const now = await deviceHearing();
+    if (here.current) setDevice(now);
+  };
+  const canTalk = voice === "server" || (voice === "device" && device === "ready");
+
   const listening = mic.state === "listening";
   return (
     <div className="composer">
       {problem && <p className="badge warn" role="alert">{tr(problem)}</p>}
-      {voice ? (
+      {canTalk ? (
         <>
           <button className={`mic primary${listening ? " on" : ""}`} onClick={() => void talk()} disabled={mic.state === "starting" || mic.state === "writing"} autoFocus>
             <span className="mic-mark" ref={loudness}>{mic.state === "starting" || mic.state === "writing" ? <Spinner /> : <Icon name={listening ? "stop" : "mic"} />}</span>
@@ -589,10 +617,15 @@ function Composer({ voice, onAsk, onTap, again, ended, onWords, handsFree, onHan
             <input type="checkbox" role="switch" checked={handsFree} onChange={(e) => onHandsFree(e.target.checked)} />
             <span>{t("Keep talking")}<small>{t("I listen again after each answer. Say “stop” to end.")}</small></span>
           </label>
-          <p className="muted small mic-note">{t("Google turns your voice into text, and may use it to improve its products. MarginLoop doesn't keep it.")}</p>
+          <p className="muted small mic-note">{voice === "device" ? t("Chrome turns your voice into text on this computer. It isn't sent anywhere.") : t("Google turns your voice into text, and may use it to improve its products. MarginLoop doesn't keep it.")}</p>
         </>
+      ) : device === "needs_download" || device === "downloading" ? (
+        <div className="get-voice">
+          <button className="primary" disabled={device === "downloading"} onClick={() => void download()}>{device === "downloading" ? <><Spinner /> {t("Downloading…")}</> : t("Get talking without internet")}</button>
+          <p className="muted small mic-note">{t("Chrome downloads your language once. This needs internet, and takes a minute.")}</p>
+        </div>
       ) : (
-        <p className="muted small mic-note">{t("Talking isn't set up on this copy of MarginLoop. Type your question instead.")}</p>
+        <p className="muted small mic-note">{voice === "device" ? (device === "looking" ? "" : t("Talking without internet works only in Chrome on a computer. Type your question instead.")) : t("Talking isn't set up on this copy of MarginLoop. Type your question instead.")}</p>
       )}
       <form onSubmit={send}>
         <input value={text} onChange={(e) => setText(e.target.value)} maxLength={300} placeholder={t("Or type your question")} aria-label={t("Type your question")} enterKeyHint="send" />
