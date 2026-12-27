@@ -10,7 +10,7 @@ import { ALL_TOPICS, followUps, isTopic, LOOKUP_TOPICS, lookupReply, pageOf, rep
 import { setLang } from "../src/i18n";
 import { findTopic } from "../src/lang/heard";
 import type { Ticket } from "../src/types";
-import { Listener, MAX_SECONDS, partsToSay, piecesToSay, RATE, resample, speakable, toWav } from "../src/voice";
+import { Listener, MAX_SECONDS, partsToSay, piecesToSay, RATE, resample, speakable, toWav, wordsSoFar } from "../src/voice";
 
 const engine = new Engine(join(import.meta.dirname, "..", "..", "..", "fixtures"));
 const shop: Shop = { analysis: engine.analysis, forecast: engine.forecast, ticket: null, isUpload: false };
@@ -259,6 +259,14 @@ describe("reading aloud", () => {
   it("speaks in short pieces, without cutting an amount", () => {
     expect(piecesToSay("It was ₹1.50. Now less.\nWhy? पहली बात। दूसरी।")).toEqual(["It was ₹1.50.", "Now less.", "Why?", "पहली बात।", "दूसरी।"]);
   });
+  it("joins the words heard so far into one line", () => {
+    const say = (...parts: string[]) => parts.map((transcript) => [{ transcript }]);
+    expect(wordsSoFar(say("which area cost me", " the most"))).toBe("which area cost me the most");
+    expect(wordsSoFar(say(" मेरा मुनाफ़ा ", "क्यों घटा"))).toBe("मेरा मुनाफ़ा क्यों घटा");
+    expect(wordsSoFar([])).toBe("");
+    expect(wordsSoFar([[]])).toBe("");
+  });
+
   it("sends long texts to the natural voice in parts the server takes, and loses nothing", () => {
     const long = Array.from({ length: 30 }, (_, i) => `This is sentence number ${i} of the plan.`).join(" ");
     const parts = partsToSay(long);

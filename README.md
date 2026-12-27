@@ -35,7 +35,7 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 368 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper) |
+| `npm test` | 420 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
@@ -162,7 +162,8 @@ The **Ask** button is on every screen. A seller can speak, type or tap a ready q
 - **Detailed questions.** One order by its number, which area or order size keeps the least, which orders lost money, how many came back, and totals for a month. The server adds these up from the orders ([`lookup.ts`](apps/server/src/helper/lookup.ts)).
 - **Follow-up questions.** "Why is that?", "and returns?" or "in which area?" are understood from what was asked just before.
 - **Advice, without invented numbers.** For questions such as "should I raise my price?", Gemini writes a short suggestion with named blanks, such as `{profit_now}`, and MarginLoop fills them in. [`advice.ts`](apps/server/src/helper/advice.ts) turns away an answer that holds a number of its own, a promise, or a claim that it did something. Gemini gets one more try, and then the seller gets the nearest calculated answer instead. The wording and the choice of blank are still Gemini's, so the chat labels it as advice.
-- **Hands-free.** With **Keep talking** on, the mic opens again after each answer. It stops after a silence, on "stop" or "बस", when the chat closes or the page is hidden, after 15 questions, or after two in a row it couldn't answer.
+- **Hands-free.** With **Keep talking** on, the mic opens again after each answer. If an answer can't be fetched, the helper says so and listens again. It stops after two silences in a row, on "stop" or "बस", when the chat closes or the page is hidden, after 15 questions, or after three in a row it couldn't answer.
+- **Words appear as they're said**, in Chrome on a computer. Chrome's own speech service, also from Google, writes them down live ([`voice.ts`](apps/web/src/voice.ts)). The question itself still comes from the recording. Chrome's words are used only when the recording can't be read. In other browsers and on phones, the words show once the seller stops talking.
 - **It can't say yes.** Saying "yes, start the plan" opens nothing and saves nothing. The helper explains that only the seller can decide, on the plan's own screen. It can ask TriageAgent to write a complaint, but filing it takes a yes on the result screen.
 - **It can ask Drilldown.** When a seller asks about one cost, Drilldown looks for the reason, and each step shows as it happens.
 - **Recordings aren't kept.** The mic starts with a tap and stops when the seller stops talking, after 20 seconds at most. The sound goes through the server to Google's speech model with storing turned off, and MarginLoop never saves or logs it. On the free Gemini plan, Google may use it to improve its products, and the note beside the mic says so.

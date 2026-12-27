@@ -44,7 +44,9 @@ const HANDS_FREE_KEY = "marginloop.handsfree";
 /** Hands-free ends after this many questions without a tap, so a radio in the shop can't keep it going. */
 const MAX_ROUNDS = 15;
 /** And after this many answers in a row that weren't understood. */
-const MAX_LOST = 2;
+const MAX_LOST = 3;
+/** Hands-free listens this many times to silence or noise before it turns the mic off. */
+const MAX_SILENT = 2;
 
 const isAdvice = (x: unknown): x is Advice => typeof (x as Advice)?.answer === "string" && typeof (x as Advice).values === "object" && (x as Advice).values !== null;
 
@@ -96,6 +98,8 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
     save(latest.current);
     setTurns(latest.current);
   };
+  /** What the seller is saying right now, word by word. */
+  const [live, setLive] = useState("");
   const box = useRef<HTMLDialogElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const next = useRef(turns.length);
@@ -115,7 +119,7 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
     watch.observe(el);
     for (const child of el.children) watch.observe(child);
     return () => watch.disconnect();
-  }, [turns.length]);
+  }, [turns.length, live !== ""]);
 
   const close = useCallback(() => {
     stopSpeaking((id) => id.startsWith("chat"));
@@ -146,12 +150,14 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
   };
   /** Goes up by one each time the microphone should open again by itself. */
   const [again, setAgain] = useState(0);
+  /** Goes up by one when hands-free ends by itself, so the seller is told. */
+  const [ended, setEnded] = useState(0);
   const rounds = useRef({ asked: 0, lost: 0 });
   const answered = (topic: Topic) => {
     if (!wantsMore.current || topic === "bye" || document.hidden) return;
     rounds.current.asked++;
     rounds.current.lost = topic === "none" ? rounds.current.lost + 1 : 0;
-    if (rounds.current.asked < MAX_ROUNDS && rounds.current.lost < MAX_LOST) setAgain((n) => n + 1);
+    (rounds.current.asked < MAX_ROUNDS && rounds.current.lost < MAX_LOST ? setAgain : setEnded)((n) => n + 1);
   };
 
   const settle = (id: number, topic: Topic, open: boolean, aloud: boolean, advice?: Advice) => {
@@ -227,8 +233,9 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
             onSaid={answered}
           />
         ))}
+        {live && <p className="asked live" aria-hidden="true">{live}</p>}
       </div>
-      <Composer voice={voice} onAsk={(text, aloud) => void ask(text, aloud)} onTap={() => void (rounds.current = { asked: 0, lost: 0 })} again={again} handsFree={handsFree} onHandsFree={changeHandsFree} />
+      <Composer voice={voice} onWords={setLive} ended={ended} onAsk={(text, aloud) => void ask(text, aloud)} onTap={() => void (rounds.current = { asked: 0, lost: 0 })} again={again} handsFree={handsFree} onHandsFree={changeHandsFree} />
     </dialog>
   );
 }
@@ -251,7 +258,7 @@ interface TurnProps {
   onUpload: () => void;
   onPick: (topic: Topic, text: string) => void;
   onTicket: (t: Ticket) => void;
-  /** The answer was read aloud to the end. */
+  /** The answer was read aloud to the end, or there was none to read. */
   onSaid: (topic: Topic) => void;
 }
 
@@ -275,14 +282,20 @@ function TurnView({ turn, last, shop, page, onGo, onUpload, onPick, onTicket, on
   const toast = useToast();
 
   const said = useRef(turn.old === true || !turn.aloud);
+  // An error is said too. Someone who isn't looking would otherwise wait for an answer that never comes.
+  const words = text || (error ? t("Sorry, I couldn't get that answer. Ask me again, or ask something else.") : "");
   useEffect(() => {
-    if (said.current || !text) return;
+    if (said.current || !words) return;
     said.current = true;
-    speak(`chat-${turn.id}`, text).then(
-      (all) => all && onSaid(topic!),
-      (e) => toast.show({ id: "voice", tone: "warn", text: tr(messageOfVoice(e)) }),
+    const done = () => onSaid(text ? topic! : "none");
+    speak(`chat-${turn.id}`, words).then(
+      (all) => all && done(),
+      (e) => {
+        toast.show({ id: "voice", tone: "warn", text: tr(messageOfVoice(e)) });
+        done(); // the answer is on the screen, so the conversation goes on
+      },
     );
-  }, [text]);
+  }, [words]);
 
   return (
     <>
@@ -311,6 +324,9 @@ function TurnView({ turn, last, shop, page, onGo, onUpload, onPick, onTicket, on
   );
 }
 
+/** The page is newer than the program that answers it. */
+const OLD_SERVER = "MarginLoop was updated but not restarted, so it can't answer this yet. Restart it and try again.";
+
 /** Figures the server works out from single orders. */
 function useLookup(topic: LookupTopic | null) {
   const [found, setFound] = useState<Lookup | null>(null);
@@ -320,7 +336,7 @@ function useLookup(topic: LookupTopic | null) {
     if (!topic) return;
     let here = true;
     setError(null);
-    api.post<Lookup>("/api/helper/lookup", { topic }).then((x) => here && setFound(x), (e) => here && setError(messageOf(e)));
+    api.post<Lookup>("/api/helper/lookup", { topic }).then((x) => here && setFound(x), (e) => here && setError(e instanceof ApiError && e.status === 404 ? OLD_SERVER : messageOf(e)));
     return () => void (here = false);
   }, [topic, tries]);
   return { reply: found && lookupReply(found), error, waiting: topic !== null && !found && !error, retry: () => setTries((n) => n + 1) };
@@ -433,11 +449,17 @@ interface ComposerProps {
   onTap: () => void;
   /** Opens the microphone by itself when this goes up. */
   again: number;
+  /** Goes up when the conversation ended by itself. */
+  ended: number;
+  /** The words so far, while the seller is talking. Empty once they're asked. */
+  onWords: (text: string) => void;
   handsFree: boolean;
   onHandsFree: (on: boolean) => void;
 }
 
-function Composer({ voice, onAsk, onTap, again, handsFree, onHandsFree }: ComposerProps) {
+const STOPPED = "I stopped listening. Tap the button to go on.";
+
+function Composer({ voice, onAsk, onTap, again, ended, onWords, handsFree, onHandsFree }: ComposerProps) {
   const [text, setText] = useState("");
   const [mic, setMic] = useState<Mic>({ state: "off" });
   const [problem, setProblem] = useState<string | null>(null);
@@ -458,38 +480,87 @@ function Composer({ voice, onAsk, onTap, again, handsFree, onHandsFree }: Compos
   useEffect(() => {
     if (again && handsFree) void talk(true);
   }, [again]);
+  useEffect(() => {
+    if (ended) setProblem(STOPPED);
+  }, [ended]);
+
+  const keepOn = useRef(handsFree); // the switch can be turned off while the microphone is on
+  keepOn.current = handsFree;
+  const silent = useRef(0);
+  const tapped = useRef(false);
 
   const talk = async (byItself = false) => {
-    if (mic.state === "listening") return mic.recording.finish();
+    if (mic.state === "listening") {
+      if (byItself) return;
+      tapped.current = true;
+      return mic.recording.finish();
+    }
     if (mic.state !== "off") return;
     if (!byItself) onTap();
+    silent.current = 0;
+    tapped.current = false;
     stopSpeaking();
     allowSpeaking();
     setProblem(null);
     setMic({ state: "starting" });
     try {
       if (byItself) await chime();
-      if (!here.current) return;
-      const recording = await record((x) => loudness.current?.style.setProperty("--loud", String(Math.min(1, x * 9))));
-      if (!here.current) return recording.cancel();
-      running.current = recording;
-      setMic({ state: "listening", recording });
-      const sound = await recording.sound;
-      running.current = null;
-      if (!here.current) return;
-      if (!sound && byItself) return setProblem("I stopped listening. Tap the button to go on.");
-      if (!sound) throw new VoiceError("I didn't hear anything. Tap the button and speak close to the phone.");
-      setMic({ state: "writing" });
-      const { text: heard } = await api.sound<{ text: string }>(`/api/helper/hear?lang=${currentLang()}`, sound);
-      if (!here.current) return;
-      if (!heard) throw new VoiceError("I didn't hear any words. Try again, or type your question.");
-      onAsk(heard, true);
+      for (let heard: string | null = null; heard === null; ) {
+        if (!here.current) return;
+        heard = await listen(byItself);
+        if (heard) return onAsk(heard, true);
+      }
     } catch (e) {
       if (here.current) setProblem(e instanceof VoiceError || e instanceof ApiError ? e.message : "The microphone didn't start. Another app may be using it. Try again, or type your question.");
     } finally {
       running.current = null;
       loudness.current?.style.setProperty("--loud", "0");
-      if (here.current) setMic({ state: "off" });
+      if (here.current) {
+        onWords("");
+        setMic({ state: "off" });
+      }
+    }
+  };
+
+  /** Listens once. The words, null to listen again, or an empty text when it's over. */
+  const listen = async (byItself: boolean): Promise<string | null> => {
+    let live = "";
+    let open = true;
+    const recording = await record(
+      (x) => loudness.current?.style.setProperty("--loud", String(Math.min(1, x * 9))),
+      (words) => open && here.current && onWords((live = words)),
+    );
+    if (!here.current) return recording.cancel(), "";
+    running.current = recording;
+    setMic({ state: "listening", recording });
+    /** In a conversation, a pause or a cough isn't the end. */
+    const again = () => keepOn.current && !tapped.current && !document.hidden && ++silent.current < MAX_SILENT;
+    try {
+      const sound = await recording.sound;
+      running.current = null;
+      if (!here.current) return "";
+      if (!sound) {
+        if (live && !document.hidden) return live; // too soft for the recording, but Chrome made it out
+        if (again()) return null;
+        if (!byItself && !keepOn.current) throw new VoiceError("I didn't hear anything. Tap the button and speak close to the phone.");
+        return setProblem(STOPPED), "";
+      }
+      setMic({ state: "writing" });
+      let heard = "";
+      let failed: unknown;
+      try {
+        heard = (await api.sound<{ text: string }>(`/api/helper/hear?lang=${currentLang()}`, sound)).text;
+      } catch (e) {
+        failed = e;
+      }
+      if (!here.current) return "";
+      heard ||= live; // Chrome's own words are nearly as good
+      if (heard) return heard;
+      if (failed) throw failed;
+      if (again()) return null;
+      throw new VoiceError("I didn't hear any words. Try again, or type your question.");
+    } finally {
+      open = false;
     }
   };
 

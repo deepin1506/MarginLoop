@@ -1095,6 +1095,8 @@ export const hi: Record<string, string> = {
   "It can take a minute or two.": "इसमें एक-दो मिनट लग सकते हैं।",
   "Your complaint is ready. Read it, then say yes or no there.": "आपकी शिकायत तैयार है। उसे पढ़ें, फिर वहीं हाँ या नहीं कहें।",
   "Read my complaint": "मेरी शिकायत पढ़ें",
+  "Sorry, I couldn't get that answer. Ask me again, or ask something else.": "माफ़ कीजिए, इसका जवाब नहीं मिल पाया। फिर से पूछें, या कुछ और पूछें।",
+  "MarginLoop was updated but not restarted, so it can't answer this yet. Restart it and try again.": "MarginLoop अपडेट हुआ है पर दोबारा चालू नहीं हुआ, इसलिए अभी इसका जवाब नहीं दे सकता। उसे दोबारा चालू करके फिर कोशिश करें।",
   "I stopped listening. Tap the button to go on.": "सुनना बंद हो गया है। आगे बोलने के लिए बटन दबाएँ।",
   "Keep talking": "बातचीत जारी रखें",
   "I listen again after each answer. Say “stop” to end.": "हर जवाब के बाद फिर सुनेंगे। “बस” कहें तो बंद।",

@@ -82,7 +82,47 @@ export interface Recording {
   sound: Promise<ArrayBuffer | null>;
 }
 
-export async function record(onLoudness: (x: number) => void): Promise<Recording> {
+interface Hearing {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  start: (track?: MediaStreamTrack) => void;
+  stop: () => void;
+}
+
+/** Everything heard so far, as one line. */
+export const wordsSoFar = (results: ArrayLike<ArrayLike<{ transcript: string }>>): string =>
+  Array.from(results, (r) => r[0]?.transcript ?? "").join(" ").replace(/\s+/g, " ").trim();
+
+/**
+ * Chrome on a computer can write words down while they're being said. Only there, because it uses Google, as the note beside
+ * the mic says, and because a phone can't share its microphone between this and the recording.
+ */
+function canHearLive(): boolean {
+  const about = (navigator as { userAgentData?: { mobile: boolean; brands: { brand: string }[] } }).userAgentData;
+  return "webkitSpeechRecognition" in window && about?.mobile === false && about.brands.some((b) => b.brand === "Google Chrome");
+}
+
+/** Shows words as they're said. The recording is still what counts, so nothing is lost when this doesn't work. */
+function hearLive(track: MediaStreamTrack | undefined, onWords: (text: string) => void): () => void {
+  if (!track || !canHearLive()) return () => {};
+  try {
+    const hearing = new (window as unknown as { webkitSpeechRecognition: new () => Hearing }).webkitSpeechRecognition();
+    hearing.lang = currentLang() === "hi" ? "hi-IN" : "en-IN";
+    hearing.continuous = true;
+    hearing.interimResults = true;
+    hearing.onresult = (e) => onWords(wordsSoFar(e.results));
+    hearing.onerror = () => {}; // the words then show once the recording is written down
+    hearing.start(track);
+    return () => hearing.stop();
+  } catch {
+    return () => {};
+  }
+}
+
+export async function record(onLoudness: (x: number) => void, onWords: (text: string) => void = () => {}): Promise<Recording> {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
     throw new VoiceError("This browser can't use the microphone here. Type your question instead.");
   }
@@ -122,9 +162,11 @@ export async function record(onLoudness: (x: number) => void): Promise<Recording
     }, 100);
     mic.getAudioTracks()[0]?.addEventListener("ended", stopRecorder); // unplugged, or a phone call came in
 
+    let stopWords = () => {};
     const sound = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
       .then(async () => {
         clearInterval(timer);
+        stopWords();
         release();
         if (thrownAway || (!listener.heard && !early)) return null;
         const all = await new Blob(pieces, { type: recorder.mimeType }).arrayBuffer();
@@ -137,6 +179,7 @@ export async function record(onLoudness: (x: number) => void): Promise<Recording
       })
       .finally(() => void sounds.close());
     recorder.start();
+    stopWords = hearLive(mic.getAudioTracks()[0], onWords);
     return {
       finish: () => {
         early = true; // a soft voice may not have reached the meter's limit
