@@ -18,6 +18,8 @@ export interface AuthOptions {
   now?: () => Date;
   /** Slows down guessing. Tests set it to 0. */
   failureDelayMs?: number;
+  /** Told about each try. The passcode itself is never passed on. */
+  onTry?: (ok: boolean) => void;
 }
 
 const sameText = (a: string, b: string) =>
@@ -31,7 +33,7 @@ function cookieValue(req: FastifyRequest): string | undefined {
   return undefined;
 }
 
-export function registerAuth(app: FastifyInstance, { passcode, now = () => new Date(), failureDelayMs = 500 }: AuthOptions = {}): void {
+export function registerAuth(app: FastifyInstance, { passcode, now = () => new Date(), failureDelayMs = 500, onTry }: AuthOptions = {}): void {
   if (passcode && passcode.length < MIN_PASSCODE_LENGTH) throw new Error(`APP_PASSCODE must have at least ${MIN_PASSCODE_LENGTH} characters`);
 
   // Derived from the passcode, so changing the passcode signs everyone out.
@@ -62,12 +64,14 @@ export function registerAuth(app: FastifyInstance, { passcode, now = () => new D
   app.post<{ Body: { passcode?: unknown } | null }>("/api/session", { bodyLimit: 2048 }, async (req, reply) => {
     const given = req.body?.passcode;
     if (passcode && (typeof given !== "string" || !sameText(given.trim(), passcode))) {
+      onTry?.(false);
       await sleep(failureDelayMs);
       return reply.status(401).send({ error: "That passcode isn't right" });
     }
     if (key) {
       const expires = String(now().getTime() + SESSION_HOURS * 3_600_000);
       reply.header("set-cookie", cookie(req, `${expires}.${sign(expires)}`, SESSION_HOURS * 3600));
+      onTry?.(true);
     }
     return { required: key !== undefined, signedIn: true };
   });

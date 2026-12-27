@@ -24,8 +24,10 @@ export class AgentError extends Error {
   constructor(
     readonly kind: AgentErrorKind,
     message: string,
-    /** Asking again soon makes sense. starting: the host says its app isn't up yet. dropped: no connection at all. */
+    /** Asking again soon makes sense. starting: the host answered, but its app didn't. dropped: no connection at all. */
     readonly passing?: "starting" | "dropped",
+    /** The host's HTTP status, for our own log. */
+    readonly status?: number,
   ) {
     super(message);
   }
@@ -69,9 +71,30 @@ const STATES: Partial<Record<TaskState, AgentReply["state"]>> = {
   [TaskState.TASK_STATE_CANCELED]: "canceled",
 };
 
+/**
+ * What an agent says it has done so far: [{ step, at }], sent beside its answer. It keeps short steps that end between
+ * two of our looks. Its clock may be wrong, so no time falls before we asked or after now. Null when it tells nothing.
+ */
+export function stepsTold<S extends string>(data: unknown[], known: readonly S[], asked: string, now: string): { step: S; at: string }[] | null {
+  const steps = data.map((d) => (d as { steps?: unknown } | null)?.steps).find(Array.isArray) as { step?: unknown; at?: unknown }[] | undefined;
+  if (!steps) return null;
+  let from = asked;
+  return steps.slice(0, 20).flatMap((s) => {
+    const at = typeof s?.at === "string" ? Date.parse(s.at) : NaN;
+    if (!known.includes(s?.step as S) || Number.isNaN(at)) return [];
+    const iso = new Date(at).toISOString();
+    from = iso < from ? from : iso > now ? now : iso;
+    return [{ step: s.step as S, at: from }];
+  });
+}
+
 export class A2AAgent {
   readonly name: string;
   readonly origin: string;
+  /** Replays saved answers instead of connecting (demo.ts). */
+  readonly saved: boolean = false;
+  /** When it last answered, so the seller can see whether it's awake. */
+  answeredAt?: number;
   private readonly key: string;
   private readonly fetchImpl: typeof fetch;
   private readonly wakeMs: number;
@@ -140,8 +163,8 @@ export class A2AAgent {
   }
 
   /** A link the other agent gave us, only if it leads to that agent itself. */
-  ownLink(url: string | undefined): string | undefined {
-    return url && URL.canParse(url) && new URL(url).origin === this.origin ? url : undefined;
+  ownLink(url: unknown): string | undefined {
+    return typeof url === "string" && url.length <= 300 && URL.canParse(url) && new URL(url).origin === this.origin ? url : undefined;
   }
 
   async task(taskId: string): Promise<AgentReply> {
@@ -190,7 +213,7 @@ export class A2AAgent {
         const known = this.known(err) ?? new AgentError("card", `${this.name}'s card can't be read.`);
         const again = known.passing === "starting" || (known.passing === "dropped" && Date.now() < restartedBy);
         if (!again || deadline.aborted) throw known;
-        await sleep(this.wakePauseMs);
+        await sleep(known.status === 429 ? 2 * this.wakePauseMs : this.wakePauseMs);
       }
     }
     const usable = card.supportedInterfaces.filter((i) => i.protocolBinding === "JSONRPC" && i.protocolVersion === A2A_PROTOCOL_VERSION);
@@ -226,7 +249,9 @@ export class A2AAgent {
       throw new AgentError("unreachable", `${this.name} isn't answering. It may still be waking up. Try again in a minute.`, init.signal?.aborted ? undefined : "dropped");
     }
     if (res.status === 401 || res.status === 403) throw new AgentError("key", `${this.name} refused MarginLoop's key.`);
-    if (res.status === 429 || res.status >= 500) throw new AgentError("unreachable", `${this.name} isn't answering properly. Try again in a minute.`, res.status >= 502 && res.status <= 504 ? "starting" : undefined);
+    // Any of these can come from the host while it wakes the agent up. Only reading the card is tried again: a message never is.
+    if (res.status === 429 || res.status >= 500) throw new AgentError("unreachable", `${this.name} isn't answering properly. Try again in a minute.`, "starting", res.status);
+    this.answeredAt = Date.now();
     return new Response(res.status === 204 || res.status === 304 ? null : body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "" } });
   }
 

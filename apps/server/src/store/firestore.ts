@@ -1,3 +1,5 @@
+import type { Firestore } from "@google-cloud/firestore";
+import type { ActivityEntry } from "../activity";
 import type { Dispute } from "../agents/disputes";
 import type { Explanation } from "../agents/explanations";
 import type { Proposal, Store, Ticket } from "./types";
@@ -8,13 +10,18 @@ import type { Proposal, Store, Ticket } from "./types";
 
 const ALREADY_EXISTS = 6;
 
-export async function createFirestoreStore(opts: { projectId?: string; databaseId?: string; prefix?: string }): Promise<Store> {
+/** One connection, and a separate set of collections for each prefix. */
+export async function openFirestore(opts: { projectId?: string; databaseId?: string }): Promise<(prefix: string) => Store> {
   const { Firestore } = await import("@google-cloud/firestore");
   const db = new Firestore({ projectId: opts.projectId, databaseId: opts.databaseId, ignoreUndefinedProperties: true });
-  const prefix = opts.prefix ?? "marginloop";
+  return (prefix) => storeIn(db, prefix, opts);
+}
+
+function storeIn(db: Firestore, prefix: string, opts: { projectId?: string; databaseId?: string }): Store {
   const proposals = db.collection(`${prefix}_proposals`);
   const tickets = db.collection(`${prefix}_tickets`);
   const disputes = db.collection(`${prefix}_disputes`);
+  const activity = db.collection(`${prefix}_activity`);
   const explanations = db.collection(`${prefix}_explanations`);
 
   return {
@@ -61,6 +68,13 @@ export async function createFirestoreStore(opts: { projectId?: string; databaseI
     },
     async putExplanation(x: Explanation) {
       await explanations.doc(x.explanationId).set(x);
+    },
+    async putActivity(e: ActivityEntry) {
+      await activity.doc(e.id).set(e);
+    },
+    async listActivity(limit: number) {
+      const snap = await activity.orderBy("at", "desc").limit(limit).get();
+      return snap.docs.map((d) => d.data() as ActivityEntry).reverse();
     },
   };
 }

@@ -35,9 +35,12 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 152 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools) |
+| `npm run start:connected -- PROJECT_ID` | The app on this computer with Gemini and [the real TriageAgent and Drilldown](#the-helpers-screen-and-settings) |
+| `npm run demo` | [The demo without internet](#demo-without-internet) |
+| `npm test` | 485 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper, the activity log, the sample shops, the demo without internet) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
+| `npm run fixtures:shops` | Regenerate [the other sample shops](#sample-shops) in `fixtures/shops` (deterministic) |
 | `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
 | `npm run demo:reset` | Delete local tickets/proposals (`.data/store.json`) for a fresh demo |
 | `npm run mcp` | Start the MCP server on stdio. AI apps normally start it themselves |
@@ -48,21 +51,57 @@ Other commands:
 
 With no `GEMINI_API_KEY`, ticket drafting uses the **offline template**, the same deterministic test double the automated checks use. The UI labels which drafter wrote each draft. To use Gemini, run `GEMINI_API_KEY=… npm start`. See [Gemini](#gemini) below.
 
+## Sample shops
+
+**Change shop**, by the shop's name, opens a list of five. All of them are made up, and the same calculations work out every one.
+
+| Shop | What went wrong | Profit per order | How it ends |
+|---|---|---|---|
+| Kalaa Ghar Studio, mugs | Discounts, returns and delivery | ₹125.04 → ₹64.25 | The smaller box works. 3 orders were overcharged by ₹84 |
+| Diya Glass Works, lanterns | Items come back broken | ₹143.81 → ₹41.74 | The smaller box breaks more, so the goal isn't reached. 2 orders were overcharged by ₹48 |
+| Panipat Home Linen, cushion covers | The discount is too big | ₹238.22 → ₹132.82 | The box is already right, so there is no plan |
+| Malabar Spice Box, gift boxes | Delivery costs more | ₹209.18 → ₹154.24 | Too early to say: only 16 of 82 test orders are paid. 1 order was overcharged by ₹36 |
+| Channapatna Toy House, toy trains | Nothing: a good month | ₹155.87 → ₹216.46 | The smaller box saves a little more. No overcharge |
+
+Each shop keeps its own plan, ticket, complaint and activity, so switching loses nothing. In the demo without internet, saved AI answers exist only for the first shop. The others work without the AI helpers there, and the app says so.
+
+`npm run fixtures:shops` writes them from [`scripts/generate-shops.ts`](scripts/generate-shops.ts). The MCP server covers the first shop only.
+
+## Demo without internet
+
+```bash
+npm run demo
+```
+
+Open http://localhost:8088. It needs no key and no connection, and it can run beside the usual app.
+
+- **Calculated now:** every figure, the forecast, the trial result and the checks.
+- **Saved earlier:** what the AI helpers say. These are real answers about the sample shop, kept with their dates in [`demo/saved-answers.json`](demo/saved-answers.json): Gemini's plan and its wording check, TriageAgent's complaint and practice ticket, and Drilldown's answers on profit and on shipping.
+- **Marked:** each one shows "Saved answer from" and its date, a line on top says this is the demo, and the helpers are never shown as connected.
+- **Checked again:** saved answers go through the same checks as new ones. If the numbers stopped matching, the answer would be refused.
+- **Not available:** Drilldown's answers on discounts and returns, and open advice. The app says so.
+- **Hindi:** the saved answers were translated by hand.
+- **Talking:** works in Chrome on a computer. The first time, open **Ask** while you have internet and press **Get talking without internet**, once for each language. Chrome then understands speech on the computer itself. Without that, type or tap the ready questions.
+
+Nothing is saved: each start begins from the first screen. It refuses to run on Cloud Run.
+
 ## Demo script (about 4 minutes)
 
-Each step has its own screen: a side menu on a laptop, a row of steps on a tablet, tabs at the bottom on a phone.
+The slides, a script to read from and the submission text are in [`docs/pitch`](docs/pitch). This section explains what is on each screen.
+
+The app is made for sellers who don't read reports. Each screen gives one plain answer, and the next thing to do stays in view at the bottom. From opening the app to the result takes two taps: **See the plan**, then **Yes, start this plan**. **Help** explains every screen, underlined words explain themselves when tapped, and a four-card tour runs on the first visit. All the charts, tables and proof are one tap away, behind **Show details**.
 
 The seller is **Kalaa Ghar Studio, Jaipur** (synthetic). It sells one SKU, `KGS-MUG-350`, a hand-painted ceramic mug.
 
-**1 · Analyze.** October's festive sale lifted settled orders from **120 → 190** (+58%), but profit per order fell from **₹125.04 → ₹64.25**. The waterfall breaks the −₹60.80 into discounts −₹33.00, returns −₹24.43, forward shipping −₹9.60 and commission +₹6.23 (lower prices mean lower commission). The footer confirms the bars reconcile to the change. Click **Shipping**: split by zone, it's all *mix*. National orders went from 25% → 50% while each zone's rate stayed the same, because the oversized box is billed at the 1 kg slab. Click **Returns**, split by outcome: damaged returns drive it. Every split links to its source orders.
+**1 · Problem.** The screen says "You earn ₹60.80 less on each order", then the three biggest reasons, then one thing to try. For the full working, open **Show details**. October's festive sale lifted settled orders from **120 → 190** (+58%), but profit per order fell from **₹125.04 → ₹64.25**. The waterfall breaks the −₹60.80 into discounts −₹33.00, returns −₹24.43, forward shipping −₹9.60 and commission +₹6.23 (lower prices mean lower commission). The footer confirms the bars reconcile to the change. Click **Shipping**: split by zone, it's all *mix*. National orders went from 25% → 50% while each zone's rate stayed the same, because the oversized box is billed at the 1 kg slab. Click **Returns**, split by outcome: damaged returns drive it. Every split links to its source orders.
 
-**2 · Forecast.** Replaying the 171 eligible single-unit October orders in the smaller `B-SLIM` box (13×11×12 cm, molded pulp insert) drops the billed slab from 1 kg to 0.5 kg. Projected saving: **₹38.30 per order** (shipping ₹28.84, packaging ₹5.00, reverse shipping ₹4.46). The calibration badge shows that the sample rate table reproduces all 171 observed shipping fees. Assumptions are listed, including "no reduction in damage assumed". The target, set by code at 80% of projection: **≥ ₹30 per settled order across ≥ 30 settled orders**.
+**2 · Plan.** Opening the screen prepares the plan, and nothing is saved until the seller says yes. The exact text the yes is for comes first. **Show details** has the proof: every figure next to its computed value, every cited order ID with the reason it was chosen, the system-set target, and the forecast. Replaying the 171 eligible single-unit October orders in the smaller `B-SLIM` box (13×11×12 cm, molded pulp insert) drops the billed slab from 1 kg to 0.5 kg. Projected saving: **₹38.30 per order** (shipping ₹28.84, packaging ₹5.00, reverse shipping ₹4.46). The calibration badge shows that the sample rate table reproduces all 171 observed shipping fees. Assumptions are listed, including "no reduction in damage assumed". The target, set by code at 80% of projection: **≥ ₹30 per settled order across ≥ 30 settled orders**.
 
-**3 · Ticket.** Click **Draft trial proposal**. The preview shows the draft beside its evidence: every figure next to its computed value, every cited order ID with the reason it was chosen, and the system-set target. Click **Approve & create ticket**, then **Retry approval** a few times. The log shows one `Created` and then `Returned existing` with the same `ML-…` ID.
+**3 · Your OK.** Tap **Yes, start this plan**. The app saves one ticket and moves on to the result. To show that a second one can't be made, go back to **Plan**, open **Show details** and tap **Say yes again**: the same `ML-…` ID comes back.
 
-**4 · Verify.** Click **Load December settlement & verify**. Of 96 trial orders, **58 have settled** and **38 are pending**. Pending orders are listed and kept out of every per-order figure. Observed saving: **₹61.51 per order, target met**. Shipping + packaging alone (₹32.21) clears the target too. The page flags that the returns saving rests on just 5 returns. It also lists 3 orders billed above the projected slab, likely weight disputes to raise with the marketplace.
+**4 · Result.** The sample shop jumps ahead to 20 December. The answer leads with the part that's certain: **₹32.21 saved per order on delivery and packing**, against a goal of ₹30. It says that returns are too early to judge, and offers to dispute ₹84.00 of extra delivery charges. In **Show details**: of 96 trial orders, **58 have settled** and **38 are pending**. Pending orders are listed and kept out of every per-order figure. Observed saving: **₹61.51 per order, target met**. Shipping + packaging alone (₹32.21) clears the target too. The page flags that the returns saving rests on just 5 returns. It also lists 3 orders billed above the projected slab, likely weight disputes to raise with the marketplace.
 
-Then scroll to **Was it the new box, or just December?** Every second single-mug order stayed in the old box on the same dates. Against those, the shipping and packaging saving is **proven** (₹35.66, likely ₹29.90 to ₹41.41). The returns saving is **too early to tell** (₹21.60, likely −₹28.96 to ₹72.17).
+There, too, is **Was it the new box, or just December?** Every second single-mug order stayed in the old box on the same dates. Against those, the shipping and packaging saving is **proven** (₹35.66, likely ₹29.90 to ₹41.41). The returns saving is **too early to tell** (₹21.60, likely −₹28.96 to ₹72.17).
 
 ## How the numbers work
 
@@ -144,6 +183,46 @@ sheet → code reads it → Gemini suggests which column is which → seller con
 
 Limits: one product at a time, one row per order, and no GST, TCS or TDS yet, so many real settlement sheets will be refused. The forecast uses sample boxes and sample shipping rates, and warns when they don't match the seller's fees. Verify works only for the demo seller. The MCP tools also stay on the demo data.
 
+## Languages
+
+**Text size and colours.** The **AA** button on every screen makes all text smaller or bigger, in four sizes. It also has a light screen, a dark one or the device's own choice, and four colours. The choices stay on the device.
+
+The whole app works in English and Hindi. A seller can switch at any time, even in the middle of a plan. A full screen says so in both languages while the app changes over.
+
+- **The app's own sentences are translated in advance**, in [`lang/hi.ts`](apps/web/src/lang/hi.ts). They appear at once, cost nothing and work without internet. A check reads the app's source and fails if a screen gains a sentence with no Hindi, or if a translation loses a value or changes a number.
+- **Text an AI wrote is translated by Gemini** ([`translate.ts`](apps/server/src/translate.ts)). The app shows a translation only if every sentence has exactly the same numbers and codes as the English, and promises nothing. If one sentence fails twice, the seller sees the English, never a mix.
+- **What gets saved doesn't change.** The seller approves the exact English draft, and the screen says so, with a button to read it.
+
+The Hindi was written by an AI. A Hindi speaker should read it before real sellers use it.
+
+## Ask by voice
+
+The **Ask** button is on every screen. A seller can speak, type or tap a ready question, in English, Hindi or a mix, and hear the answer read aloud.
+
+- **The app answers from its own figures** ([`helper.ts`](apps/web/src/helper.ts)). The usual questions are recognised in the browser ([`lang/heard.ts`](apps/web/src/lang/heard.ts)), so they work without Gemini. For other questions, Gemini picks a topic from a fixed list ([`topics.ts`](apps/server/src/helper/topics.ts)).
+- **Detailed questions.** One order by its number, which area or order size keeps the least, which orders lost money, how many came back, and totals for a month. The server adds these up from the orders ([`lookup.ts`](apps/server/src/helper/lookup.ts)).
+- **Follow-up questions.** "Why is that?", "and returns?" or "in which area?" are understood from what was asked just before.
+- **Advice, without invented numbers.** For questions such as "should I raise my price?", Gemini writes a short suggestion with named blanks, such as `{profit_now}`, and MarginLoop fills them in. [`advice.ts`](apps/server/src/helper/advice.ts) turns away an answer that holds a number of its own, a promise, or a claim that it did something. Gemini gets one more try, and then the seller gets the nearest calculated answer instead. The wording and the choice of blank are still Gemini's, so the chat labels it as advice.
+- **The conversation goes on by itself.** One tap starts it. After each answer the helper listens again, until the seller taps **End**, says "stop" or "बस", or turns **Keep talking** off. It also ends after 40 seconds of silence, when the chat closes or the page is hidden, after 15 questions, or after three in a row it couldn't answer.
+- **It always says where it is**: listening, writing down, finding the answer, answering, or stopped and why, with what to do next.
+- **Words appear as they're said**, in Chrome on a computer. Chrome's own speech service, also from Google, writes them down live ([`voice.ts`](apps/web/src/voice.ts)). The question itself still comes from the recording. Chrome's words are used only when the recording can't be read. In other browsers and on phones, the words show once the seller stops talking.
+- **It can't say yes.** Saying "yes, start the plan" opens nothing and saves nothing. The helper explains that only the seller can decide, on the plan's own screen. It can ask TriageAgent to write a complaint, but filing it takes a yes on the result screen.
+- **It can ask Drilldown.** When a seller asks about one cost, Drilldown looks for the reason, and each step shows as it happens.
+- **Recordings aren't kept.** The mic opens with a tap and stays open until the conversation ends, so the browser may show its mic mark all that time. It records only while the helper says it's listening, 20 seconds at most for a question. The sound goes through the server to Google's speech model with storing turned off, and MarginLoop never saves or logs it. On the free Gemini plan, Google may use it to improve its products, and the note beside the mic says so.
+- **Listen** reads a screen or an answer aloud. With an Azure Speech key it uses one natural Indian voice for English and Hindi ([`say.ts`](apps/server/src/helper/say.ts)). Without the key, without internet, or after 20,000 characters in a day, the device's own voice takes over. Hindi then needs a Hindi voice on the device, and the app says so when there is none. Microsoft gets the words that are read, and says it doesn't store them.
+
+Browsers allow the mic only on `https` addresses and on `localhost`. Without `GEMINI_API_KEY`, typing and reading aloud still work.
+
+## What happened, when, and who did it
+
+The **Activity** screen shows one card for each job: a question to Drilldown, a complaint with TriageAgent, a plan. A card says who has the work right now, ticks off each step with its time, and ends with the answer, the ticket number or the reason it stopped. The three agents are on top, each with a link to its own screen.
+
+- **It opens by itself.** Asking Drilldown or TriageAgent opens Activity, and when the work is done the app goes back to the answer. **Stay here** or leaving the screen stops that ([`follow.ts`](apps/web/src/follow.ts)).
+- **It's live.** Cards move by themselves. Drilldown and TriageAgent say when each of their steps began ([`jobs.ts`](apps/server/src/jobs.ts) builds the cards), and each card links to the same job in their app: Drilldown draws charts of the figures, TriageAgent shows its steps. The menu says so on every other screen ([`live.tsx`](apps/web/src/live.tsx)). The page asks every few seconds instead of keeping one request open, because Cloud Run charges for open requests.
+- **The full record, line by line** is folded away below the cards: payments checked, sign-ins and failures too. The server writes each line as it happens ([`activity.ts`](apps/server/src/activity.ts)) and keeps the newest 200 with the tickets, so they survive a refresh and a restart. The lines about an uploaded sheet go when the upload goes.
+- A spoken question is listed as "You asked the helper something by voice." What a seller says or types to the helper, the reason for a no, and passcodes are never written there.
+- The same failure within ten minutes is one line. If a line can't be saved, the work it describes still goes on.
+
 ## Agents that work together
 
 MarginLoop asks two separate agents for help, each in its own repo. They talk over [A2A](https://a2a-protocol.org) 1.0, using the official SDKs on both sides.
@@ -155,7 +234,7 @@ MarginLoop asks two separate agents for help, each in its own repo. They talk ov
 
 ### Drilldown explains a change
 
-The Analyze screen offers fixed questions: why profit per order moved, and why its biggest costs did.
+The Problem screen offers fixed questions: why profit per order moved, and why its biggest costs did.
 
 | Step | Who | What happens |
 |---|---|---|
@@ -175,7 +254,7 @@ Verify finds settled trial orders whose shipping was billed above the rate table
 
 | Step | Who | What happens |
 |---|---|---|
-| 1 | Seller | Clicks **Ask TriageAgent to prepare a dispute** on the Verify screen |
+| 1 | Seller | Taps **Write my complaint** on the Result screen |
 | 2 | MarginLoop | Sends the order rows and amounts it calculated. No free text and no names |
 | 3 | TriageAgent | Picks the team, writes the ticket, then stops and asks for approval (`INPUT_REQUIRED`) |
 | 4 | MarginLoop | Checks every order and amount against what it sent. An extra or changed figure stops the proposal |
@@ -186,11 +265,11 @@ Verify finds settled trial orders whose shipping was billed above the rate table
 
 If the answer to an approval gets lost, MarginLoop says it doesn't know whether the ticket was filed. The next click looks the job up and doesn't file again.
 
-**Nothing is lost on a refresh or a restart.** Both agents save every step, and each one picks up where it stopped. The Verify screen keeps the filed ticket's text, a list of what happened, and a link to the same dispute on TriageAgent's own site. A link is shown only if it leads to `TRIAGE_AGENT_URL`. TriageAgent needs a database for this on a host that wipes its disk (its `DATABASE_URL`). Without one, a restart there forgets the dispute, and MarginLoop says so.
+**Nothing is lost on a refresh or a restart.** Both agents save every step, and each one picks up where it stopped. The Result screen keeps the filed ticket's text, a list of what happened, and a link to the same dispute on TriageAgent's own site. A link is shown only if it leads to `TRIAGE_AGENT_URL`. TriageAgent needs a database for this on a host that wipes its disk (its `DATABASE_URL`). Without one, a restart there forgets the dispute, and MarginLoop says so.
 
-### The Agents screen and settings
+### The Helpers screen and settings
 
-The **Agents** screen shows each AI helper inside MarginLoop with its last job, and the card each separate agent publishes about itself. It says "Connected" only after reading the card and having the key accepted.
+The **Helpers** screen shows each AI helper inside MarginLoop with its last job, and the card each separate agent publishes about itself. It says "Connected" only after reading the card and having the key accepted.
 
 | Setting | What it is |
 |---|---|
@@ -198,6 +277,8 @@ The **Agents** screen shows each AI helper inside MarginLoop with its last job, 
 | `TRIAGE_AGENT_KEY` | Its `API_KEY`. MarginLoop sends it only to that address |
 | `DRILLDOWN_URL` | Drilldown's address, with the same rule |
 | `DRILLDOWN_KEY` | Its `A2A_API_KEY`. MarginLoop sends it only to that address |
+
+`npm run start:connected -- PROJECT_ID` sets all four on your own computer: the keys come from Secret Manager straight into the app, and the addresses from the live app's settings. A complaint you approve there is really filed in TriageAgent's practice system.
 
 For each agent, set both or neither. The code is in [`agents/`](apps/server/src/agents).
 
@@ -274,9 +355,12 @@ The receipt is a fingerprint, **not a signature**. The proof is that MarginLoop 
    | Setting | Default | What it does |
    |---|---|---|
    | `GEMINI_MODEL` | `gemini-helium` | Tried first for tickets |
-   | `GEMINI_BACKUP_MODEL` | `gemini-4-hydrogen` | Tried first for matching columns, and next for tickets. Empty turns it off |
+   | `GEMINI_BACKUP_MODEL` | `gemini-4-hydrogen` | Tried first for matching columns and translating, and next for tickets. Empty turns it off |
    | `GEMINI_THINKING` | `low` | Gemini 4 thinks at `high` by default, which is slow. Code checks every figure, so `low` is enough |
    | `GEMINI_CRITIC_MODEL` | `gemini-decision-2` | Reads the wording of each draft Gemini writes. Empty turns the second check off |
+   | `GEMINI_SPEECH_MODEL` | `gemini-3.5-transcribe` | Writes down what sellers say. `GEMINI_MODEL` steps in when it can't be used. Empty turns talking off |
+   | `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | | Read aloud with a natural voice. Set both or neither |
+   | `AZURE_SPEECH_VOICE` | `en-IN-Arjun:DragonHDLatestNeural` | Any Azure voice that speaks both languages |
 3. **Refine the prompt in AI Studio.** Paste [`prompts/ticket-draft.system.md`](prompts/ticket-draft.system.md) as the system instruction. Paste the JSON schema from [`drafter/types.ts`](apps/server/src/drafter/types.ts) (`TICKET_DRAFT_JSON_SCHEMA`) as structured output. Use the evidence JSON from any proposal (`GET /api/proposals/:id` → `evidence`) as the user turn. Iterate, then paste the improved instruction back into the `.md` file. The server loads it at startup.
 
 The automated checks never call Gemini. They use `FakeDrafter` and a stubbed SDK client ([`test/gemini.test.ts`](apps/server/test/gemini.test.ts)).
@@ -315,6 +399,7 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | POST | `/api/uploads/files` | One file as raw bytes, with its name in `x-file-name` |
 | POST | `/api/uploads/suggest`, `/api/uploads/inspect` | Suggested columns; values that need a meaning |
 | POST | `/api/uploads` | The confirmed columns and answers → `datasetId` |
+| GET | `/api/shops` | The sample shops to choose from. Send a shop's `id` as `x-dataset-id` with any other call to work in it |
 | GET | `/api/dataset` | What the seller typed, and how the sheets were read |
 | POST | `/api/proposals` with `{"offline": true}` | A draft at once, without Gemini |
 | POST | `/api/proposals` | Draft + guardrails → `awaiting_approval` or `needs_revision` |
@@ -329,6 +414,12 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | POST | `/api/dispute/decision` | `{ approved, proposalHash, approvedBy }` → files that exact proposal, or drops it |
 | GET | `/api/explain?waitMs=` | The questions for Drilldown and where each one stands. Waits up to `waitMs` while it works |
 | POST | `/api/explain` | `{ question, again }` → `202`. `again` asks for a new answer when there already is one |
+| POST | `/api/translations` | `{ lang, kind, id }` → an AI-written plan, ticket, answer or dispute in that language. It takes no free text |
+| POST | `/api/helper/hear?lang=` | A short WAV recording → `{ text }`. Nothing is kept |
+| POST | `/api/helper/lookup` | `{ topic }`, such as `area:shipping`, `worst` or `order:2610 2` → figures from single orders |
+| POST | `/api/helper/say` | `{ text, lang }` → an MP3, up to 600 characters |
+| POST | `/api/helper/topic` | `{ question, lang, before }` → `{ topic }`, always one from a fixed list. For `advice`, also `{ answer, values }` |
+| GET | `/api/activity` | What happened, newest first, at most 200, what's running, and the job cards: `{ entries, working, now, board }`. With `?after=ID`, `entries` is `null` when nothing is newer. With `?have=NAME`, `board` is `null` when it hasn't changed |
 | GET | `/api/agents` | The AI helpers and connected agents, with their last jobs |
 | POST | `/api/agents/check` | Reads each agent's card and tries its key |
 | POST | `/mcp` | The MCP tools above, for other agents. Needs the key when `MCP_API_KEY` is set |
@@ -338,7 +429,7 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 ```
 packages/core/        Pure TypeScript calculations (no I/O): profit, contribution, forecast, verify, CSV validation
 apps/server/          Fastify API, MCP server, Gemini drafter, guardrails, second AI check, workflow, A2A client, memory/file/Firestore stores
-apps/web/             React + Vite UI. One screen per step, with layouts for phone, tablet and laptop (App.tsx, ui.tsx, styles.css)
+apps/web/             React + Vite UI. A simple screen per step with the details behind it, and layouts for phone, tablet and laptop (App.tsx, ui.tsx, styles.css). Plain words and their meanings are in words.ts, and translations in lang/
 fixtures/             Synthetic orders, settlements, boxes, rate table, manifest.json
 scripts/              Fixture generator, Gemini checks and timings
 evals/                Drafts with a known answer, to measure the second AI check

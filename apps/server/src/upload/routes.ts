@@ -5,7 +5,7 @@ import { ConfirmSchema, MappingSchema } from "./convert";
 import { FIELDS } from "./fields";
 import { MAX_FILE_BYTES, type Tab } from "./read-sheet";
 import { previewSamples } from "./samples";
-import type { Uploads } from "./uploads";
+import type { Dataset, Uploads } from "./uploads";
 
 const Ref = z.object({ fileId: z.string(), tab: z.string() });
 const SuggestBody = z.object({ sheet: Ref });
@@ -20,7 +20,7 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
 
 const describeTab = (t: Tab) => ({ name: t.name, headerRow: t.headerRow, rowCount: t.rows.length, columns: previewSamples(t) });
 
-export function registerUploads(app: FastifyInstance, uploads: Uploads, boxes: { boxCode: string; description: string; lengthCm: number; widthCm: number; heightCm: number }[], onSuggest?: (byGemini: boolean) => void): void {
+export function registerUploads(app: FastifyInstance, uploads: Uploads, boxes: { boxCode: string; description: string; lengthCm: number; widthCm: number; heightCm: number }[], onSuggest?: (byGemini: boolean) => void, onCreate?: (d: Dataset) => void): void {
   app.addContentTypeParser("application/octet-stream", { parseAs: "buffer", bodyLimit: MAX_FILE_BYTES }, (_req, body, done) => done(null, body));
 
   app.get("/api/uploads/options", async () => ({
@@ -55,6 +55,8 @@ export function registerUploads(app: FastifyInstance, uploads: Uploads, boxes: {
   // The seller pressed "Looks right". Only now is anything calculated.
   app.post("/api/uploads", async (req, reply) => {
     const { sheets, ...confirmed } = parse(CreateBody, req.body);
-    return reply.status(201).send({ datasetId: uploads.create(sheets, confirmed).id });
+    const d = uploads.create(sheets, confirmed);
+    onCreate?.(d);
+    return reply.status(201).send({ datasetId: d.id });
   });
 }

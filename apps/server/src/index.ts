@@ -1,6 +1,9 @@
-import { A2AAgent } from "./agents/a2a-client";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { A2AAgent, type AgentError } from "./agents/a2a-client";
 import { buildApp } from "./app";
 import { loadConfig, type Config } from "./config";
+import { demoDeps } from "./demo";
 import { GeminiCritic, type Critic } from "./critic/critic";
 import { FakeDrafter } from "./drafter/fake";
 import { FallbackDrafter } from "./drafter/fallback";
@@ -8,18 +11,29 @@ import { GeminiDrafter } from "./drafter/gemini";
 import { loadPrompt, loadSystemInstruction } from "./drafter/prompt";
 import type { Drafter } from "./drafter/types";
 import { Engine } from "./engine";
+import type { HelperDeps } from "./helper/routes";
+import { azureSay } from "./helper/say";
+import { geminiSpeech } from "./helper/speech";
+import { geminiTopic } from "./helper/topics";
 import { GeminiJson, type GeminiOptions } from "./llm/gemini-json";
 import { TICKET_MAX_TRIES, TICKET_PER_TRY_MS, type TryLog } from "./llm/retry";
-import { createFirestoreStore } from "./store/firestore";
+import { openFirestore } from "./store/firestore";
 import { MemoryStore } from "./store/memory";
 import type { Store } from "./store/types";
+import { geminiSentences, type TranslateSentences } from "./translate";
 import { GeminiMapper, NameMapper, type SheetMapper } from "./upload/mapper";
 
-async function makeStore(cfg: Config): Promise<Store> {
-  if (cfg.store === "firestore") return createFirestoreStore(cfg.firestore);
-  if (cfg.store === "memory") return new MemoryStore();
-  return new MemoryStore(cfg.dataFile);
+/** Every sample shop keeps its plans, tickets and complaints apart from the others'. "" is the first shop. */
+async function makeStores(cfg: Config): Promise<(shop: string) => Store> {
+  if (cfg.store === "firestore") {
+    const open = await openFirestore(cfg.firestore);
+    return (shop) => open(shop ? `marginloop_${shop}` : "marginloop");
+  }
+  if (cfg.store === "memory") return () => new MemoryStore();
+  return (shop) => new MemoryStore(shop ? cfg.dataFile.replace(/(\.json)?$/, `-${shop}.json`) : cfg.dataFile);
 }
+
+const shopsIn = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((name) => existsSync(join(dir, name, "manifest.json"))).sort() : []);
 
 /** Gemini settings when it should be used, otherwise undefined. */
 function geminiKey(cfg: Config): string | undefined {
@@ -33,9 +47,29 @@ const geminiOptions = (cfg: Config): GeminiOptions => ({ backupModel: cfg.gemini
 function makeMapper(cfg: Config): SheetMapper {
   const key = geminiKey(cfg);
   if (!key) return new NameMapper();
-  // The other way round from tickets: the backup model was the quick one for columns, and the seller is waiting.
+  return new GeminiMapper(quickGemini(cfg, key), loadPrompt(cfg.promptsDir, "sheet-mapping.system.md"));
+}
+
+/** The other way round from tickets: the backup model was the quick one for columns, and the seller is waiting. */
+function quickGemini(cfg: Config, key: string): GeminiJson {
   const [first, second] = cfg.geminiBackupModel ? [cfg.geminiBackupModel, cfg.geminiModel] : [cfg.geminiModel];
-  return new GeminiMapper(new GeminiJson(key, first, { ...geminiOptions(cfg), backupModel: second }), loadPrompt(cfg.promptsDir, "sheet-mapping.system.md"));
+  return new GeminiJson(key, first, { ...geminiOptions(cfg), backupModel: second });
+}
+
+function makeTranslate(cfg: Config): TranslateSentences | undefined {
+  const key = geminiKey(cfg);
+  return key ? geminiSentences(quickGemini(cfg, key), loadPrompt(cfg.promptsDir, "translate.system.md")) : undefined;
+}
+
+function makeHelper(cfg: Config): HelperDeps {
+  const say = cfg.azureVoice && azureSay(cfg.azureVoice);
+  const key = geminiKey(cfg);
+  if (!key) return { say };
+  return {
+    say,
+    transcribe: cfg.speechModel ? geminiSpeech(key, cfg.speechModel, { backupModel: cfg.geminiModel, log: logTry }) : undefined,
+    findTopic: geminiTopic(quickGemini(cfg, key), loadPrompt(cfg.promptsDir, "helper-topic.system.md")),
+  };
 }
 
 function makeDrafter(cfg: Config): Drafter {
@@ -52,18 +86,40 @@ function makeCritic(cfg: Config): Critic | undefined {
 
 const cfg = loadConfig();
 const engine = new Engine(cfg.fixturesDir);
-const app = await buildApp({
-  engine,
-  store: await makeStore(cfg),
-  drafter: makeDrafter(cfg),
-  critic: makeCritic(cfg),
-  mapper: makeMapper(cfg),
+const helper = cfg.demoFile ? {} : makeHelper(cfg);
+const agents = {
   triageAgent: cfg.triageAgent && new A2AAgent({ name: "TriageAgent", ...cfg.triageAgent }),
   // Its host needs about a minute to wake it up, so it gets a little longer than the others.
   drilldown: cfg.drilldown && new A2AAgent({ name: "Drilldown", ...cfg.drilldown, wakeMs: 110_000 }),
+};
+const online = () => ({
+  drafter: makeDrafter(cfg),
+  critic: makeCritic(cfg),
+  mapper: makeMapper(cfg),
+  translate: makeTranslate(cfg),
+  helper,
+  ...agents,
+});
+const storeOf = await makeStores(cfg);
+const app = await buildApp({
+  engine,
+  store: storeOf(""),
+  shops: shopsIn(cfg.shopsDir).map((id) => ({ id, engine: new Engine(join(cfg.shopsDir, id)), store: storeOf(id) })),
+  ...(cfg.demoFile ? demoDeps(cfg.demoFile) : online()),
   webDist: cfg.webDist,
   mcp: cfg.mcp,
   auth: { passcode: cfg.passcode },
-  logger: true,
+  logger: !cfg.demoFile,
 });
 await app.listen({ port: cfg.port, host: cfg.host });
+if (cfg.demoFile) console.log(`\nMarginLoop demo, no internet needed: http://localhost:${cfg.port}\n  The numbers are calculated now. What the AI helpers say was saved earlier, and is marked.\n  Stop it with Ctrl+C. Each start begins from the first screen.\n`);
+else console.log(
+  `\nMarginLoop: http://localhost:${cfg.port}\n  Speaking to it: ${helper.transcribe ? "on" : "OFF, because GEMINI_API_KEY isn't set"}\n  Reading aloud: ${helper.say ? "natural voice" : "the device's own voice"}\n  TriageAgent: ${agents.triageAgent ? "waking it up" : "not connected"}\n  Drilldown: ${agents.drilldown ? "waking it up" : "not connected"}\n`,
+);
+// Their hosts put them to sleep, and waking takes up to a minute. Done now, the seller doesn't wait for it later.
+if (!cfg.demoFile)
+  for (const [name, agent] of [["TriageAgent", agents.triageAgent], ["Drilldown", agents.drilldown]] as const)
+    agent?.wake().then(
+      () => console.log(`  ✓ ${name} is awake`),
+      (err: AgentError) => console.log(`  ✗ ${name}: ${err.message}${err.status ? ` (its host answered ${err.status})` : ""}`),
+    );

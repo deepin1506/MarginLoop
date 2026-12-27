@@ -6,6 +6,7 @@
 #   bash deploy/save-secret.sh gemini-key PROJECT_ID
 #   bash deploy/save-secret.sh triage-key PROJECT_ID
 #   bash deploy/save-secret.sh drilldown-key PROJECT_ID
+#   bash deploy/save-secret.sh azure-speech-key PROJECT_ID
 set -euo pipefail
 
 kind="${1:-}"; project="${2:-}"
@@ -14,7 +15,8 @@ case "$kind" in
   gemini-key) name=gemini-api-key; label="Gemini key"; min=20 ;;
   triage-key) name=triage-agent-key; label="TriageAgent key"; min=16 ;;
   drilldown-key) name=drilldown-key; label="Drilldown key"; min=24 ;;
-  *) echo "Usage: bash deploy/save-secret.sh passcode|gemini-key|triage-key|drilldown-key PROJECT_ID"; exit 2 ;;
+  azure-speech-key) name=azure-speech-key; label="Azure Speech key"; min=24 ;;
+  *) echo "Usage: bash deploy/save-secret.sh passcode|gemini-key|triage-key|drilldown-key|azure-speech-key PROJECT_ID"; exit 2 ;;
 esac
 [ -n "$project" ] || { echo "Add your project ID at the end."; exit 2; }
 gcloud="${GCLOUD:-$(command -v gcloud || echo "$HOME/google-cloud-sdk/bin/gcloud")}"

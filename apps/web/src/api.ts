@@ -18,6 +18,8 @@ export const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : "S
 
 /** Sent when the server says the session is over, so the sign-in screen can take over. */
 export const SIGNED_OUT_EVENT = "marginloop:signed-out";
+/** Sent when the seller did something, so the list of what happened looks again at once. */
+export const CHANGED_EVENT = "marginloop:changed";
 
 /** Under a minute, because Safari drops a silent request after 60 seconds without saying why. */
 const TIMEOUT_MS = 55_000;
@@ -86,6 +88,7 @@ async function send<T>(method: "GET" | "POST", url: string, headers: Record<stri
     clearTimeout(timer);
     signal?.removeEventListener("abort", cancel);
   }
+  if (method === "POST") window.dispatchEvent(new Event(CHANGED_EVENT));
   if (res.status === 401 && url !== "/api/session") window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
   if (!res.ok) throw new ApiError(res.status, data?.error ?? "MarginLoop isn't answering properly right now. Try again in a minute.", data?.details);
   if (data === null) throw new ApiError(502, "MarginLoop isn't answering properly right now. Try again in a minute.");
@@ -96,4 +99,5 @@ export const api = {
   get: <T>(url: string, signal?: AbortSignal) => send<T>("GET", url, {}, undefined, signal),
   post: <T>(url: string, body: unknown = {}, signal?: AbortSignal) => send<T>("POST", url, { "content-type": "application/json" }, JSON.stringify(body), signal),
   upload: <T>(url: string, file: File) => send<T>("POST", url, { "content-type": "application/octet-stream", "x-file-name": encodeURIComponent(file.name) }, file),
+  sound: <T>(url: string, wav: ArrayBuffer) => send<T>("POST", url, { "content-type": "audio/wav" }, wav),
 };

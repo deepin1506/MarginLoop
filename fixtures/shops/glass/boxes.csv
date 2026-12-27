@@ -1,0 +1,3 @@
+box_code,description,length_cm,width_cm,height_cm,cost_inr,tare_kg,max_units
+B-LARGE,Double-wall carton with foam 26×22×21 cm,26,22,21,34,0.18,2
+B-SNUG,Single-wall carton with paper fill 20×17×20 cm,20,17,20,24,0.1,1

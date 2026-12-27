@@ -3,6 +3,7 @@
 
 import { randomBytes } from "node:crypto";
 import { DataError } from "@marginloop/core";
+import { Activity } from "../activity";
 import type { Critic } from "../critic/critic";
 import type { Drafter } from "../drafter/types";
 import { Engine } from "../engine";
@@ -24,12 +25,13 @@ export interface TabRef {
 }
 
 export interface Dataset {
-  id: string; // "demo", or a random ID nobody can guess
+  id: string; // "demo", "shop-…" for another sample shop, or a random ID nobody can guess
   engine: Engine;
   workflow: Workflow;
   told: Told[];
   notes: string[];
   files: string[];
+  activity: Activity;
 }
 
 export class Uploads {
@@ -93,14 +95,16 @@ export class Uploads {
       throw err;
     }
 
+    const store = new MemoryStore();
     const dataset: Dataset = {
       id,
       engine,
       // Its own store, so drafts and tickets can't mix with another upload's or reach the database.
-      workflow: new Workflow(engine, new MemoryStore(), this.drafter, this.now, this.critic),
+      workflow: new Workflow(engine, store, this.drafter, this.now, this.critic),
       told: converted.told,
       notes: converted.notes,
       files: tabs.map((t) => t.fileName),
+      activity: new Activity(store, this.now), // goes when the upload goes, like everything else about it
     };
     while (this.datasets.size >= MAX_DATASETS) this.datasets.delete(this.datasets.keys().next().value!);
     this.datasets.set(id, dataset);

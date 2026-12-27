@@ -1,0 +1,59 @@
+{
+  "seller": {
+    "sellerId": "seller-toys-001",
+    "name": "Channapatna Toy House",
+    "city": "Channapatna, Karnataka",
+    "synthetic": true,
+    "note": "Synthetic demo seller. All orders, fees and rates are generated for illustration."
+  },
+  "sku": {
+    "sku": "CTH-TOYS",
+    "title": "Wooden toy train",
+    "unitCostInr": 210
+  },
+  "volumetricDivisor": 5000,
+  "files": {
+    "boxes": "boxes.csv",
+    "rates": "shipping_rates.csv"
+  },
+  "periods": {
+    "baseline": {
+      "id": "2026-09",
+      "label": "Sep 2026",
+      "from": "2026-09-01",
+      "to": "2026-09-30",
+      "orders": "orders_2026-09.csv",
+      "settlement": "settlement_2026-09.csv"
+    },
+    "current": {
+      "id": "2026-10",
+      "label": "Oct 2026",
+      "from": "2026-10-01",
+      "to": "2026-10-31",
+      "orders": "orders_2026-10.csv",
+      "settlement": "settlement_2026-10.csv"
+    },
+    "trial": {
+      "id": "2026-12-trial",
+      "label": "Dec 1–14 2026 trial",
+      "from": "2026-12-01",
+      "to": "2026-12-14",
+      "orders": "orders_2026-12_trial.csv",
+      "settlement": "settlement_2026-12_trial.csv"
+    },
+    "control": {
+      "id": "2026-12-control",
+      "label": "Dec 1–14 2026, old box",
+      "from": "2026-12-01",
+      "to": "2026-12-14",
+      "orders": "orders_2026-12_control.csv",
+      "settlement": "settlement_2026-12_control.csv"
+    }
+  },
+  "trialConfig": {
+    "fromBox": "B-TOY",
+    "toBox": "B-FIT",
+    "startDate": "2026-12-01",
+    "settlementAsOf": "2026-12-20"
+  }
+}

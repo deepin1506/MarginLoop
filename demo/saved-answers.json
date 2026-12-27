@@ -1,0 +1,234 @@
+{
+  "about": "Real answers from the AI helpers about the sample shop, saved so the demo works without internet. MarginLoop checks them again each time, exactly as it checks a new answer.",
+  "plan": {
+    "savedAt": "2026-12-26T15:33:26.053Z",
+    "model": "gemini-helium",
+    "draft": {
+      "title": "Test the smaller box for single-unit mug orders",
+      "problem": "In October 2026, your profit per order fell from ₹125.04 in September to ₹64.25, a drop of ₹60.80. Discounts cost ₹33.00 more per order, returns cost ₹24.43 more, and delivery cost ₹9.60 more. Moving single-unit orders (one piece in the parcel) from your present box (B-STD) to the smaller box (B-SLIM) could help cut delivery and packing costs.",
+      "proposal": "For two weeks, put every second single-unit order in the smaller box (B-SLIM) and keep the others in your present box (B-STD) as orders come in, so the two groups can be compared over the same dates. Orders with two or more pieces stay in your present box (B-STD) and are left out; in October, 171 single-unit orders would have fit and 19 multi-piece orders were left out.",
+      "expected_impact": "Based on October's 171 single-unit orders assuming the same delivery zones and return outcomes, the smaller box could save ₹38.30 per order, or ₹6,549 in total. The test succeeds if orders you've been paid for save at least ₹30 per order across at least 30 orders you've been paid for.",
+      "risks": [
+        "A thinner box with less padding could lead to more damaged ceramic mugs during delivery or return.",
+        "If delivery zones shift or marketplace rate tables differ from the estimate, actual savings may be lower.",
+        "Packing staff must remember which box to pick for each order so the comparison stays fair."
+      ],
+      "cited_order_ids": [
+        "KGS-2610-003",
+        "KGS-2610-006",
+        "KGS-2610-001",
+        "KGS-2610-002",
+        "KGS-2610-009",
+        "KGS-2610-010"
+      ],
+      "figures_used": [
+        {
+          "key": "profit_per_order_baseline",
+          "value": 125.04
+        },
+        {
+          "key": "profit_per_order_current",
+          "value": 64.25
+        },
+        {
+          "key": "profit_per_order_change",
+          "value": -60.8
+        },
+        {
+          "key": "driver_discount",
+          "value": -33
+        },
+        {
+          "key": "driver_returns",
+          "value": -24.43
+        },
+        {
+          "key": "driver_shipping",
+          "value": -9.6
+        },
+        {
+          "key": "eligible_orders",
+          "value": 171
+        },
+        {
+          "key": "excluded_orders",
+          "value": 19
+        },
+        {
+          "key": "projected_savings_per_order",
+          "value": 38.3
+        },
+        {
+          "key": "projected_period_savings",
+          "value": 6549
+        },
+        {
+          "key": "target_min_savings_per_order",
+          "value": 30
+        },
+        {
+          "key": "target_min_settled_orders",
+          "value": 30
+        }
+      ]
+    },
+    "wordingCheck": {
+      "state": "checked",
+      "model": "gemini-decision-2",
+      "findings": [
+        {
+          "key": "promises_result",
+          "verdict": "ok",
+          "text": "Doesn't promise a result",
+          "probability": 0.005679193219866848
+        },
+        {
+          "key": "exaggerates",
+          "verdict": "ok",
+          "text": "Doesn't exaggerate",
+          "probability": 0.027848039503671415
+        },
+        {
+          "key": "misuses_figure",
+          "verdict": "ok",
+          "text": "Uses each figure for what it is",
+          "probability": 0.02591606129866478
+        },
+        {
+          "key": "invents_cause",
+          "verdict": "ok",
+          "text": "Blames only causes in the data",
+          "probability": 0.01332659991320009
+        },
+        {
+          "key": "changes_trial",
+          "verdict": "ok",
+          "text": "Sticks to this trial and its target",
+          "probability": 0.008560100815311516
+        },
+        {
+          "key": "hides_risk",
+          "verdict": "ok",
+          "text": "Is open about the risks",
+          "probability": 0.0046201200967876015
+        }
+      ]
+    }
+  },
+  "triageagent": {
+    "savedAt": "2026-12-25T23:02:38.883Z",
+    "proposal": {
+      "kind": "proposal",
+      "practice": true,
+      "proposal_hash": "e0cc83616c4a66a93e0ecac9747912cfc3f5115651d51939d7580163a7922726",
+      "team": "Shipping Fee Disputes",
+      "why_this_team": "This team manages discrepancies between shipping fees charged and the established rate card guidelines.",
+      "ticket": {
+        "short_description": "Shipping billed above the rate card: 3 orders, ₹84.00",
+        "description": "I have reviewed my settlement and noted that the shipping fees billed for the orders below are significantly higher than the rates outlined in my current rate card. Could you please investigate these charges against the courier records and process a credit for the overcharged amounts?\n\nOrders:\n- KGS-2612-013 (2026-12-02, national): billed ₹106.00, expected ₹70.00, overcharged ₹36.00\n- KGS-2612-054 (2026-12-07, regional): billed ₹79.00, expected ₹55.00, overcharged ₹24.00\n- KGS-2612-061 (2026-12-08, regional): billed ₹79.00, expected ₹55.00, overcharged ₹24.00\nTotal overcharged: ₹84.00\n\nEvidence to attach:\n- Photos of the packed parcel on a scale showing the weight and shipping label\n- Photos of the box measurements taken with a tape measure\n- A copy of the relevant settlement rows highlighting the billed fees\n- A summary identifying the applicable rate card and shipping zone for these shipments"
+      },
+      "orders": [
+        {
+          "order_id": "KGS-2612-013",
+          "order_date": "2026-12-02",
+          "zone": "national",
+          "billed": 106,
+          "expected": 70,
+          "overcharged": 36
+        },
+        {
+          "order_id": "KGS-2612-054",
+          "order_date": "2026-12-07",
+          "zone": "regional",
+          "billed": 79,
+          "expected": 55,
+          "overcharged": 24
+        },
+        {
+          "order_id": "KGS-2612-061",
+          "order_date": "2026-12-08",
+          "zone": "regional",
+          "billed": 79,
+          "expected": 55,
+          "overcharged": 24
+        }
+      ],
+      "total_overcharged": 84,
+      "citations": [
+        {
+          "id": "SD0001#resolution",
+          "title": "Shipping was billed above the rate card",
+          "section": "Resolution"
+        },
+        {
+          "id": "SD0002#resolution",
+          "title": "Evidence to attach to a weight dispute",
+          "section": "Resolution"
+        }
+      ]
+    },
+    "filed": {
+      "number": "INC0010001",
+      "team": "Shipping Fee Disputes",
+      "assigned": true
+    }
+  },
+  "drilldown": {
+    "savedAt": "2026-12-26T09:40:59.210Z",
+    "answers": [
+      {
+        "request_id": "fig-0587638a0697ac8ed6a1df2d3e292140",
+        "question": "profit",
+        "answer": "Profit per order fell by ₹60.80 (48.6%), from ₹125.04 in Sep 2026 to ₹64.25 in Oct 2026. What pushed it down: Discounts rose by ₹33.00, Returns rose by ₹24.43 and Forward shipping rose by ₹9.60 per order. Pushing the other way, Commission fell by ₹6.23. Split by order outcome, damaged returns went from 4.2% to 8.9% of all orders, and they average −₹410.29 each.",
+        "written_by": "rules",
+        "model": null,
+        "look_at": "status"
+      },
+      {
+        "request_id": "fig-40b451b470ec074edf9fcfe73da084b6",
+        "question": "shipping",
+        "answer": "Your shipping cost per order rose by ₹9.60, which is 12.1%. The average cost in each delivery zone barely moved, but there are now more national orders and fewer local orders and regional orders. This shift in the mix of orders is why your overall shipping cost increased.",
+        "written_by": "gemini",
+        "model": "gemini-3.1-flash-lite",
+        "look_at": "zone"
+      }
+    ]
+  },
+  "translations": {
+    "about": "Translated by hand, sentence by sentence.",
+    "hi": {
+      "Test the smaller box for single-unit mug orders": "एक पीस वाले मग के ऑर्डर के लिए छोटा बॉक्स आज़माएँ",
+      "In October 2026, your profit per order fell from ₹125.04 in September to ₹64.25, a drop of ₹60.80.": "अक्टूबर 2026 में हर ऑर्डर पर आपका मुनाफ़ा सितंबर के ₹125.04 से घटकर ₹64.25 रह गया, यानी ₹60.80 कम।",
+      "Discounts cost ₹33.00 more per order, returns cost ₹24.43 more, and delivery cost ₹9.60 more.": "हर ऑर्डर पर छूट ₹33.00 ज़्यादा लगी, रिटर्न का खर्च ₹24.43 बढ़ा, और डिलीवरी का खर्च ₹9.60 बढ़ा।",
+      "Moving single-unit orders (one piece in the parcel) from your present box (B-STD) to the smaller box (B-SLIM) could help cut delivery and packing costs.": "एक पीस वाले ऑर्डर अभी के बॉक्स (B-STD) की जगह छोटे बॉक्स (B-SLIM) में भेजने से डिलीवरी और पैकिंग का खर्च घट सकता है।",
+      "For two weeks, put every second single-unit order in the smaller box (B-SLIM) and keep the others in your present box (B-STD) as orders come in, so the two groups can be compared over the same dates.": "दो हफ़्ते तक, एक पीस वाले हर दूसरे ऑर्डर को छोटे बॉक्स (B-SLIM) में भेजें और बाकी को अभी के बॉक्स (B-STD) में, ताकि एक ही तारीखों में दोनों की तुलना हो सके।",
+      "Orders with two or more pieces stay in your present box (B-STD) and are left out; in October, 171 single-unit orders would have fit and 19 multi-piece orders were left out.": "दो या ज़्यादा पीस वाले ऑर्डर अभी के बॉक्स (B-STD) में ही जाएँगे और टेस्ट में नहीं गिने जाएँगे; अक्टूबर में एक पीस वाले 171 ऑर्डर इसमें आ सकते थे और ज़्यादा पीस वाले 19 ऑर्डर बाहर रहते।",
+      "Based on October's 171 single-unit orders assuming the same delivery zones and return outcomes, the smaller box could save ₹38.30 per order, or ₹6,549 in total.": "अक्टूबर के एक पीस वाले 171 ऑर्डर के हिसाब से, अगर इलाके और रिटर्न वैसे ही रहें, तो छोटा बॉक्स हर ऑर्डर पर ₹38.30, यानी कुल ₹6,549 बचा सकता है।",
+      "The test succeeds if orders you've been paid for save at least ₹30 per order across at least 30 orders you've been paid for.": "टेस्ट तब सफल माना जाएगा जब पैसा मिल चुके कम से कम 30 ऑर्डर पर हर ऑर्डर में कम से कम ₹30 की बचत हो।",
+      "A thinner box with less padding could lead to more damaged ceramic mugs during delivery or return.": "पतले बॉक्स में गद्दी कम होने से डिलीवरी या वापसी में ज़्यादा मग टूट सकते हैं।",
+      "If delivery zones shift or marketplace rate tables differ from the estimate, actual savings may be lower.": "अगर डिलीवरी के इलाके बदलें या मार्केटप्लेस के रेट अनुमान से अलग हों, तो असली बचत कम हो सकती है।",
+      "Packing staff must remember which box to pick for each order so the comparison stays fair.": "पैकिंग करने वालों को याद रखना होगा कि किस ऑर्डर में कौन सा बॉक्स लगेगा, ताकि तुलना सही रहे।",
+      "Shipping billed above the rate card: 3 orders, ₹84.00": "रेट कार्ड से ज़्यादा डिलीवरी चार्ज: 3 ऑर्डर, ₹84.00",
+      "I have reviewed my settlement and noted that the shipping fees billed for the orders below are significantly higher than the rates outlined in my current rate card.": "मैंने अपने पेमेंट का हिसाब देखा है, और नीचे दिए ऑर्डर पर लगा डिलीवरी चार्ज मेरे मौजूदा रेट कार्ड से काफ़ी ज़्यादा है।",
+      "Could you please investigate these charges against the courier records and process a credit for the overcharged amounts?": "कृपया कूरियर के रिकॉर्ड से इन चार्ज की जाँच करें और ज़्यादा लिया गया पैसा वापस करें।",
+      "Orders:": "ऑर्डर:",
+      "KGS-2612-013 (2026-12-02, national): billed ₹106.00, expected ₹70.00, overcharged ₹36.00": "KGS-2612-013 (2026-12-02, दूर का इलाका): लिए ₹106.00, लगने थे ₹70.00, ज़्यादा लिए ₹36.00",
+      "KGS-2612-054 (2026-12-07, regional): billed ₹79.00, expected ₹55.00, overcharged ₹24.00": "KGS-2612-054 (2026-12-07, आसपास का इलाका): लिए ₹79.00, लगने थे ₹55.00, ज़्यादा लिए ₹24.00",
+      "KGS-2612-061 (2026-12-08, regional): billed ₹79.00, expected ₹55.00, overcharged ₹24.00": "KGS-2612-061 (2026-12-08, आसपास का इलाका): लिए ₹79.00, लगने थे ₹55.00, ज़्यादा लिए ₹24.00",
+      "Total overcharged: ₹84.00": "कुल ज़्यादा लिए: ₹84.00",
+      "Evidence to attach:": "साथ में लगाने के सबूत:",
+      "Photos of the packed parcel on a scale showing the weight and shipping label": "तराज़ू पर रखे पैक पार्सल की फ़ोटो, जिनमें वज़न और डिलीवरी का लेबल दिखे",
+      "Photos of the box measurements taken with a tape measure": "फ़ीते से नापे गए बॉक्स की फ़ोटो",
+      "A copy of the relevant settlement rows highlighting the billed fees": "पेमेंट शीट की वे लाइनें, जिनमें लिया गया चार्ज दिखता है",
+      "A summary identifying the applicable rate card and shipping zone for these shipments": "इन पार्सल पर लागू रेट कार्ड और डिलीवरी इलाके की जानकारी",
+      "This team manages discrepancies between shipping fees charged and the established rate card guidelines.": "लिए गए डिलीवरी चार्ज और तय रेट कार्ड में फ़र्क के मामले यही टीम देखती है।",
+      "Profit per order fell by ₹60.80 (48.6%), from ₹125.04 in Sep 2026 to ₹64.25 in Oct 2026.": "हर ऑर्डर पर मुनाफ़ा ₹60.80 (48.6%) घटा, सितंबर 2026 के ₹125.04 से अक्टूबर 2026 के ₹64.25 तक।",
+      "What pushed it down: Discounts rose by ₹33.00, Returns rose by ₹24.43 and Forward shipping rose by ₹9.60 per order.": "इन वजहों से घटा: हर ऑर्डर पर छूट ₹33.00 बढ़ी, रिटर्न का खर्च ₹24.43 बढ़ा और डिलीवरी का खर्च ₹9.60 बढ़ा।",
+      "Pushing the other way, Commission fell by ₹6.23.": "दूसरी तरफ़, कमीशन ₹6.23 घटा।",
+      "Split by order outcome, damaged returns went from 4.2% to 8.9% of all orders, and they average −₹410.29 each.": "ऑर्डर के नतीजे के हिसाब से देखें तो टूटकर लौटे ऑर्डर कुल ऑर्डर के 4.2% से बढ़कर 8.9% हो गए, और इनमें हर एक पर औसतन −₹410.29 का असर पड़ता है।",
+      "Your shipping cost per order rose by ₹9.60, which is 12.1%.": "हर ऑर्डर पर आपका डिलीवरी खर्च ₹9.60 बढ़ा, यानी 12.1%।",
+      "The average cost in each delivery zone barely moved, but there are now more national orders and fewer local orders and regional orders.": "हर इलाके का औसत खर्च लगभग वही रहा, पर अब दूर के ऑर्डर ज़्यादा हैं और पास के व आसपास के ऑर्डर कम।",
+      "This shift in the mix of orders is why your overall shipping cost increased.": "ऑर्डर के इसी बदलाव की वजह से आपका कुल डिलीवरी खर्च बढ़ा।"
+    }
+  }
+}

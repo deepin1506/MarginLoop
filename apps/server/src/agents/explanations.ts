@@ -9,7 +9,7 @@ import { MAX_WAIT_MS } from "../draft-jobs";
 import type { Engine } from "../engine";
 import { HttpError } from "../http-error";
 import type { Store } from "../store/types";
-import { AgentError, type A2AAgent, type AgentReply } from "./a2a-client";
+import { AgentError, type A2AAgent, type AgentReply, stepsTold } from "./a2a-client";
 import { checkAnswer, explainRequest, questions, type CheckedAnswer, type ExplainRequest, type Question, type QuestionId } from "./explain";
 
 export interface Explanation {
@@ -22,6 +22,8 @@ export interface Explanation {
   steps: { at: string; text: string }[];
   result?: CheckedAnswer;
   error?: string;
+  /** Where the seller can see this question in Drilldown, with its charts. */
+  link?: string;
 }
 
 export interface ExplanationsView {
@@ -34,6 +36,8 @@ export interface ExplainOptions {
   pollMs?: number;
   giveUpMs?: number;
   onError?: (err: unknown) => void;
+  /** Told when a question is asked, and again when it's answered or fails. */
+  onEvent?: (question: string, x: Explanation) => void;
 }
 
 /** Drilldown's progress, in our own words. Anything else it says while working is ignored. */
@@ -43,7 +47,20 @@ const PROGRESS: Record<string, string> = {
   checking: "Drilldown is checking every number.",
 };
 const CONTACTING = "Contacting Drilldown.";
+const OPENING = "Opening Drilldown's saved answer.";
 const REWRITE = "Drilldown sent it back to Gemini for a second try.";
+const CHECKING = "MarginLoop is checking every number against its own.";
+
+/** Which step a line is, for the Activity screen (jobs.ts). */
+export const EXPLAIN_STEP = {
+  contacting: /^(Contacting|Opening) Drilldown|^MarginLoop added up/,
+  opening: /^Opening Drilldown/,
+  comparing: /^Drilldown is comparing/,
+  writing: /^Gemini is writing|second try\.$/,
+  rewrite: /second try\.$/,
+  checking: /^Drilldown is checking/,
+  own: /^MarginLoop is checking/,
+};
 
 export class Explanations {
   private readonly requests: Map<QuestionId, { question: Question; request: ExplainRequest }>;
@@ -90,6 +107,17 @@ export class Explanations {
     return all.sort((a, b) => b.explanation.updatedAt.localeCompare(a.explanation.updatedAt))[0] ?? null;
   }
 
+  /** Each question that was asked, for the Activity screen. Read from the store once. */
+  async asked(): Promise<{ question: string; explanation: Explanation }[]> {
+    await Promise.all([...this.requests.keys()].map((id) => this.find(id)));
+    return [...this.requests].flatMap(([id, r]) => (this.known.get(id) ? [{ question: r.question.text, explanation: this.known.get(id)! }] : []));
+  }
+
+  /** What Drilldown is doing right now, without a look in the store. */
+  working(): Explanation[] {
+    return [...this.jobs.keys()].flatMap((id) => this.known.get(id) ?? []).filter((x) => x.state === "asking");
+  }
+
   private explanationId(id: QuestionId): string {
     return `EX-${id}-${this.requests.get(id)!.request.request_id.slice(4)}`;
   }
@@ -106,6 +134,7 @@ export class Explanations {
     const at = this.now().toISOString();
     const x: Explanation = { explanationId: this.explanationId(id), question: id, state: "asking", startedAt: at, updatedAt: at, steps: [] };
     this.known.set(id, x);
+    this.opts.onEvent?.(this.requests.get(id)!.question.text, x);
     const job = this.run(x)
       .catch((err: unknown) => this.opts.onError?.(err))
       .finally(() => this.jobs.delete(id));
@@ -122,10 +151,10 @@ export class Explanations {
     const orders = this.engine.base.settledOrders + this.engine.cur.settledOrders;
     const started = Date.now();
     const giveUpMs = this.opts.giveUpMs ?? 120_000;
-    this.step(x, `MarginLoop added up ${orders} settled orders. Only the totals go to Drilldown.`);
+    if (!this.agent!.saved) this.step(x, `MarginLoop added up ${orders} settled orders. Only the totals go to Drilldown.`);
     try {
       await this.store.putExplanation(x);
-      this.step(x, CONTACTING);
+      this.step(x, this.agent!.saved ? OPENING : CONTACTING);
       let reply: AgentReply;
       try {
         reply = await this.once(x, request);
@@ -138,7 +167,7 @@ export class Explanations {
         reply = await this.once(x, request);
       }
       if (reply.state !== "completed") throw new AgentError("answer", "Drilldown couldn't explain these figures.");
-      this.step(x, "MarginLoop is checking every number against its own.");
+      this.step(x, CHECKING);
       const checked = checkAnswer(reply.data, request);
       if (!checked.ok) throw new AgentError("answer", `Drilldown's answer was stopped: ${checked.why}.`);
       x.result = checked.value;
@@ -151,20 +180,35 @@ export class Explanations {
       this.step(x, "It stopped here.");
     }
     await this.store.putExplanation(x);
+    this.opts.onEvent?.(this.requests.get(x.question)!.question.text, x);
   }
 
   private async once(x: Explanation, request: ExplainRequest): Promise<AgentReply> {
     await this.agent!.wake();
     let wrote = false;
     let last: unknown;
+    const sent = x.steps.length;
+    const asked = this.now().toISOString();
+    const words = (step: string) => {
+      const text = step === "writing" && wrote ? REWRITE : PROGRESS[step]!;
+      wrote ||= step === "writing";
+      return text;
+    };
     return this.agent!.follow(await this.agent!.send(request), {
       pollMs: this.opts.pollMs ?? 700,
       giveUpMs: this.opts.giveUpMs ?? 120_000,
       onReply: (r) => {
+        x.link ??= this.agent!.ownLink(r.data.map((d) => (d as { view_url?: unknown } | null)?.view_url).find((u) => typeof u === "string"));
+        const told = stepsTold(r.data, Object.keys(PROGRESS), asked, this.now().toISOString());
+        if (told?.length) {
+          wrote = false;
+          x.steps = [...x.steps.slice(0, sent), ...told.map((s) => ({ at: s.at, text: words(s.step) }))];
+          x.updatedAt = this.now().toISOString();
+          return;
+        }
         const step = r.state === "working" ? r.data.map((d) => (d as { step?: unknown } | null)?.step).find((s) => typeof s === "string" && Object.hasOwn(PROGRESS, s)) : undefined;
         if (!step || step === last) return;
-        this.step(x, step === "writing" && wrote ? REWRITE : PROGRESS[step as string]!);
-        wrote ||= step === "writing";
+        this.step(x, words(step as string));
         last = step;
       },
     });
