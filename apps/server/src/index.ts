@@ -79,15 +79,18 @@ function makeCritic(cfg: Config): Critic | undefined {
 const cfg = loadConfig();
 const engine = new Engine(cfg.fixturesDir);
 const helper = cfg.demoFile ? {} : makeHelper(cfg);
+const agents = {
+  triageAgent: cfg.triageAgent && new A2AAgent({ name: "TriageAgent", ...cfg.triageAgent }),
+  // Its host needs about a minute to wake it up, so it gets a little longer than the others.
+  drilldown: cfg.drilldown && new A2AAgent({ name: "Drilldown", ...cfg.drilldown, wakeMs: 110_000 }),
+};
 const online = () => ({
   drafter: makeDrafter(cfg),
   critic: makeCritic(cfg),
   mapper: makeMapper(cfg),
   translate: makeTranslate(cfg),
   helper,
-  triageAgent: cfg.triageAgent && new A2AAgent({ name: "TriageAgent", ...cfg.triageAgent }),
-  // Its host needs about a minute to wake it up, so it gets a little longer than the others.
-  drilldown: cfg.drilldown && new A2AAgent({ name: "Drilldown", ...cfg.drilldown, wakeMs: 110_000 }),
+  ...agents,
 });
 const app = await buildApp({
   engine,
@@ -101,5 +104,12 @@ const app = await buildApp({
 await app.listen({ port: cfg.port, host: cfg.host });
 if (cfg.demoFile) console.log(`\nMarginLoop demo, no internet needed: http://localhost:${cfg.port}\n  The numbers are calculated now. What the AI helpers say was saved earlier, and is marked.\n  Stop it with Ctrl+C. Each start begins from the first screen.\n`);
 else console.log(
-  `\nMarginLoop: http://localhost:${cfg.port}\n  Speaking to it: ${helper.transcribe ? "on" : "OFF, because GEMINI_API_KEY isn't set"}\n  Reading aloud: ${helper.say ? "natural voice" : "the device's own voice"}\n`,
+  `\nMarginLoop: http://localhost:${cfg.port}\n  Speaking to it: ${helper.transcribe ? "on" : "OFF, because GEMINI_API_KEY isn't set"}\n  Reading aloud: ${helper.say ? "natural voice" : "the device's own voice"}\n  TriageAgent: ${agents.triageAgent ? "waking it up" : "not connected"}\n  Drilldown: ${agents.drilldown ? "waking it up" : "not connected"}\n`,
 );
+// Their hosts put them to sleep, and waking takes up to a minute. Done now, the seller doesn't wait for it later.
+if (!cfg.demoFile)
+  for (const [name, agent] of [["TriageAgent", agents.triageAgent], ["Drilldown", agents.drilldown]] as const)
+    agent?.wake().then(
+      () => console.log(`  ✓ ${name} is awake`),
+      (err: Error) => console.log(`  ✗ ${name} didn't answer: ${err.message}`),
+    );
