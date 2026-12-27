@@ -140,6 +140,16 @@ export interface ExplanationsView {
   questions: { id: Explanation["question"]; text: string; explanation: Explanation | null }[];
 }
 
+/** One line of what happened (apps/server/src/activity.ts). */
+export interface ActivityEntry {
+  id: string;
+  at: string;
+  who: "seller" | "marginloop" | "gemini" | "triageagent" | "drilldown";
+  tone: "done" | "note" | "problem";
+  text: string;
+  page?: "analyze" | "plan" | "verify" | "agents";
+}
+
 export interface LastJob {
   at: string;
   text: string;

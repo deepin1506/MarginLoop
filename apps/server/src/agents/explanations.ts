@@ -34,6 +34,8 @@ export interface ExplainOptions {
   pollMs?: number;
   giveUpMs?: number;
   onError?: (err: unknown) => void;
+  /** Told when a question is asked, and again when it's answered or fails. */
+  onEvent?: (question: string, x: Explanation) => void;
 }
 
 /** Drilldown's progress, in our own words. Anything else it says while working is ignored. */
@@ -106,6 +108,7 @@ export class Explanations {
     const at = this.now().toISOString();
     const x: Explanation = { explanationId: this.explanationId(id), question: id, state: "asking", startedAt: at, updatedAt: at, steps: [] };
     this.known.set(id, x);
+    this.opts.onEvent?.(this.requests.get(id)!.question.text, x);
     const job = this.run(x)
       .catch((err: unknown) => this.opts.onError?.(err))
       .finally(() => this.jobs.delete(id));
@@ -151,6 +154,7 @@ export class Explanations {
       this.step(x, "It stopped here.");
     }
     await this.store.putExplanation(x);
+    this.opts.onEvent?.(this.requests.get(x.question)!.question.text, x);
   }
 
   private async once(x: Explanation, request: ExplainRequest): Promise<AgentReply> {

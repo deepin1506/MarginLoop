@@ -44,6 +44,13 @@ const PAGES: Record<PageId, { title: string; what: string; now: string; next: st
     next: "Your numbers never come from an AI helper. MarginLoop calculates them itself.",
     words: ["helper", "ticket"],
   },
+  activity: {
+    title: "What happened",
+    what: "This screen lists everything done in this shop: what happened, when, and who did it.",
+    now: "Look for “Didn't work” first. It says what failed and why.",
+    next: "New things appear at the top by themselves.",
+    words: ["helper", "ticket"],
+  },
 };
 
 interface HelpControls {

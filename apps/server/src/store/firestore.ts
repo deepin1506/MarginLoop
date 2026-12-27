@@ -1,3 +1,4 @@
+import type { ActivityEntry } from "../activity";
 import type { Dispute } from "../agents/disputes";
 import type { Explanation } from "../agents/explanations";
 import type { Proposal, Store, Ticket } from "./types";
@@ -15,6 +16,7 @@ export async function createFirestoreStore(opts: { projectId?: string; databaseI
   const proposals = db.collection(`${prefix}_proposals`);
   const tickets = db.collection(`${prefix}_tickets`);
   const disputes = db.collection(`${prefix}_disputes`);
+  const activity = db.collection(`${prefix}_activity`);
   const explanations = db.collection(`${prefix}_explanations`);
 
   return {
@@ -61,6 +63,13 @@ export async function createFirestoreStore(opts: { projectId?: string; databaseI
     },
     async putExplanation(x: Explanation) {
       await explanations.doc(x.explanationId).set(x);
+    },
+    async putActivity(e: ActivityEntry) {
+      await activity.doc(e.id).set(e);
+    },
+    async listActivity(limit: number) {
+      const snap = await activity.orderBy("at", "desc").limit(limit).get();
+      return snap.docs.map((d) => d.data() as ActivityEntry).reverse();
     },
   };
 }

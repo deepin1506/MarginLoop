@@ -67,7 +67,7 @@ function save(turns: Turn[]) {
   }
 }
 
-const OPEN_LABEL: Record<PageId, string> = { analyze: "See the problem", plan: "See the plan", verify: "See the result", agents: "See your helpers" };
+const OPEN_LABEL: Record<PageId, string> = { analyze: "See the problem", plan: "See the plan", verify: "See the result", agents: "See your helpers", activity: "See what happened" };
 const onPhone = () => innerWidth < 700;
 
 /** The big button that's on every screen. */

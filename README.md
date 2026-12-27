@@ -35,7 +35,7 @@ Other commands:
 
 | Command | What it does |
 |---|---|
-| `npm test` | 420 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper) |
+| `npm test` | 441 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper, the activity log) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
@@ -170,6 +170,14 @@ The **Ask** button is on every screen. A seller can speak, type or tap a ready q
 - **Listen** reads a screen or an answer aloud. With an Azure Speech key it uses one natural Indian voice for English and Hindi ([`say.ts`](apps/server/src/helper/say.ts)). Without the key, without internet, or after 20,000 characters in a day, the device's own voice takes over. Hindi then needs a Hindi voice on the device, and the app says so when there is none. Microsoft gets the words that are read, and says it doesn't store them.
 
 Browsers allow the mic only on `https` addresses and on `localhost`. Without `GEMINI_API_KEY`, typing and reading aloud still work.
+
+## What happened, when, and who did it
+
+The **Activity** screen lists what was done in the shop, newest first: plans written, a yes or a no, payments checked, questions to Drilldown, each step of a complaint, and sign-ins. Failures are there with their reason, and one tap shows only those.
+
+- The server writes each line as it happens ([`activity.ts`](apps/server/src/activity.ts)) and keeps the newest 200 with the tickets, so they survive a refresh and a restart. The lines about an uploaded sheet go when the upload goes.
+- What a seller says or types to the helper, the reason for a no, and passcodes are never written there.
+- The same failure within ten minutes is one line. If a line can't be saved, the work it describes still goes on.
 
 ## Agents that work together
 

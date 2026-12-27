@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, currentDataset, messageOf } from "./api";
+import { ActivitySection } from "./components/ActivitySection";
 import { AgentsSection } from "./components/AgentsSection";
 import { AnalyzeSection } from "./components/AnalyzeSection";
 import { AskButton, Chat } from "./components/Chat";
@@ -49,7 +50,7 @@ function usePage(steps: StepId[]): PageId {
     window.addEventListener("hashchange", onChange);
     return () => window.removeEventListener("hashchange", onChange);
   }, []);
-  return hash === "agents" ? hash : (steps.find((s) => s === hash) ?? "analyze");
+  return hash === "agents" || hash === "activity" ? hash : (steps.find((s) => s === hash) ?? "analyze");
 }
 
 export function App() {
@@ -180,6 +181,13 @@ export function App() {
                 <small>{t("Who works for you")}</small>
               </span>
             </a>
+            <a className="activity-link" href="#activity" aria-current={step === "activity" ? "page" : undefined}>
+              <Icon name="clock" />
+              <span>
+                {t("Activity")}
+                <small>{t("What happened")}</small>
+              </span>
+            </a>
           </nav>
         )}
         {seller && (
@@ -226,7 +234,12 @@ export function App() {
               <AgentsSection active={step === "agents" && !uploading} />
             </div>
 
+            <div id="step-activity" hidden={step !== "activity"}>
+              <ActivitySection active={step === "activity" && !uploading} isUpload={isUpload} />
+            </div>
+
             <footer className="muted small">
+              {step !== "activity" && <p className="activity-foot"><a href="#activity">{t("See everything that happened")}</a></p>}
               {tr(data.analysis.seller.note)} {t("MarginLoop calculates every number itself. AI only writes the words.")}
             </footer>
           </div>

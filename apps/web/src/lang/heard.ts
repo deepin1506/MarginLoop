@@ -53,6 +53,7 @@ const RULES: [Topic, Words][] = [
   ["saving", "save, saving, bachat, bachega, bachenge, bacha sak, बचत, बचेगा, बचेंगे, बचा सक, बच सक"],
 ];
 const LATER_RULES: [Topic, Words][] = [
+  ["activity", "activity, history, logs., log., what happened, who did, what was done, what did you do, kya hua, kya kya hua, kisne kiya, क्या हुआ, क्या क्या हुआ, किसने किया, गतिविधि, हिस्ट्री, लॉग."],
   ["helpers", "helper, agent, who are you, kaun ho, who works, gemini, drilldown, robot, artificial, ai., कौन हो, कौन हैं आप, सहायक, एजेंट, जेमिनी, रोबोट"],
   ["plan", "plan, what can i do about, how to fix, how do i fix, how can i fix, fix, solution, solve, improve, increase my profit, increase profit, earn more, smaller box, box, upay, kaise badh, प्लान, उपाय, हल, सुधार, कैसे बढ़, बॉक्स, डिब्बा, डिब्बे"],
   ["next", "what should i do, what do i do, what to do, what now, what next, next, kya karu, kya karna, kya karen, ab kya, aage kya, क्या करूं, क्या करना, क्या करें, अब क्या, आगे क्या"],

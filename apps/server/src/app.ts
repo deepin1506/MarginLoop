@@ -2,8 +2,9 @@ import { existsSync } from "node:fs";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { COMPONENTS, DataError, DIMENSIONS, sourceOrders, type ComponentKey, type DimensionKey } from "@marginloop/core";
+import { Activity, sentence, type NewEntry } from "./activity";
 import type { A2AAgent } from "./agents/a2a-client";
-import { Disputes, type DisputeOptions } from "./agents/disputes";
+import { Disputes, type DisputeOptions, type DisputeState } from "./agents/disputes";
 import { Explanations } from "./agents/explanations";
 import { Roster } from "./agents/roster";
 import { registerAuth, type AuthOptions } from "./auth";
@@ -13,7 +14,7 @@ import type { Drafter, TicketDraft } from "./drafter/types";
 import type { Engine } from "./engine";
 import { HEAR_ROUTE, registerHelper, type HelperDeps } from "./helper/routes";
 import { registerMcp, type McpHttpOptions } from "./mcp/http";
-import type { Store } from "./store/types";
+import type { Proposal, Store, Ticket } from "./store/types";
 import { isTranslationLang, Translations, type TranslateSentences } from "./translate";
 import { NameMapper, type SheetMapper } from "./upload/mapper";
 import { registerUploads } from "./upload/routes";
@@ -39,6 +40,31 @@ export interface AppDeps {
   now?: () => Date;
 }
 
+const VERDICT: Record<Ticket["status"], string> = {
+  open: "The result isn't known yet.",
+  trial_met: "The goal was reached.",
+  trial_not_met: "The goal was not reached.",
+  awaiting_settlements: "Some payments are still missing.",
+};
+/** Who did it, in a dispute. TriageAgent's own failures are its own. */
+const DISPUTE_WHO: Record<DisputeState, NewEntry["who"]> = {
+  asking: "seller", awaiting_approval: "triageagent", filing: "seller", filed: "triageagent", rejected: "seller", failed: "triageagent", unconfirmed: "triageagent",
+};
+
+/** How a finished draft reads in the log. */
+function draftEntries(p: Proposal): NewEntry[] {
+  const page = "plan";
+  if (p.status !== "awaiting_approval") return [{ who: "marginloop", tone: "problem", text: "The plan was stopped, because it didn't pass the checks.", page }];
+  if (p.drafter.kind !== "gemini") return [...(p.notice ? [{ who: "gemini", tone: "problem", text: `Gemini didn't write the plan. ${sentence(p.notice)}`, page } as const] : []), { who: "marginloop", tone: "done", text: "MarginLoop wrote the plan without AI.", page }];
+  const checked = p.wordingCheck;
+  return [
+    { who: "gemini", tone: "done", text: "Gemini wrote the plan, and MarginLoop checked every number in it.", page },
+    ...(!checked ? [] : [checked.state === "checked"
+      ? ({ who: "gemini", tone: "done", text: "A second AI check read the words of the plan.", page } as const)
+      : ({ who: "gemini", tone: "problem", text: "The second AI check of the plan didn't run.", page } as const)]),
+  ];
+}
+
 const COMPONENT_KEYS = COMPONENTS.map((c) => c.key) as string[];
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -46,15 +72,42 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { engine } = deps;
   const uploads = new Uploads(engine, deps.drafter, deps.mapper ?? new NameMapper(), deps.now, deps.critic);
   const drafts = new DraftJobs(undefined, (err) => app.log.error(err));
-  const demo: Dataset = { id: "demo", engine, workflow: new Workflow(engine, deps.store, deps.drafter, deps.now, deps.critic), told: [], notes: [], files: [] };
+  const activity = new Activity(deps.store, deps.now, (err) => app.log.error(err));
+  const demo: Dataset = { id: "demo", engine, workflow: new Workflow(engine, deps.store, deps.drafter, deps.now, deps.critic), told: [], notes: [], files: [], activity };
 
-  const disputes = new Disputes(engine, deps.store, deps.triageAgent, { ...deps.disputes, now: deps.now, onError: (err) => app.log.error(err) });
-  const explanations = new Explanations(engine, deps.store, deps.drilldown, { ...deps.disputes, now: deps.now, onError: (err) => app.log.error(err) });
+  const disputes = new Disputes(engine, deps.store, deps.triageAgent, {
+    ...deps.disputes,
+    now: deps.now,
+    onError: (err) => app.log.error(err),
+    onEvent: (e) => void activity.add({ who: DISPUTE_WHO[e.state], tone: e.state === "failed" || e.state === "unconfirmed" ? "problem" : "done", text: e.text, page: "verify" }),
+  });
+  const explanations = new Explanations(engine, deps.store, deps.drilldown, {
+    ...deps.disputes,
+    now: deps.now,
+    onError: (err) => app.log.error(err),
+    onEvent: (question, x) =>
+      void activity.add(
+        x.state === "asking"
+          ? { who: "seller", tone: "done", text: `You asked Drilldown: “${question}”`, page: "analyze" }
+          : x.state === "done"
+            ? { who: "drilldown", tone: "done", text: `Drilldown answered: “${question}”`, page: "analyze" }
+            : { who: "drilldown", tone: "problem", text: `Drilldown couldn't answer. ${sentence(x.error ?? "Something went wrong.")}`, page: "analyze" },
+      ),
+  });
   const roster = new Roster({ triageagent: deps.triageAgent, drilldown: deps.drilldown }, deps.critic, deps.now);
   const translations = new Translations(deps.translate, (err) => app.log.error(err));
   const draft = async (d: Dataset, opts?: { offline?: boolean }) => {
-    const p = await d.workflow.createProposal(opts);
+    let p: Proposal;
+    try {
+      p = await d.workflow.createProposal(opts);
+    } catch (err) {
+      // "There's no plan to write" is an answer, not a failure.
+      if (!(err instanceof HttpError) || err.status >= 500) void d.activity.add({ who: "gemini", tone: "problem", text: `Gemini didn't write the plan. ${err instanceof HttpError ? sentence(err.message) : "Something went wrong."}`, page: "plan" });
+      throw err;
+    }
     roster.drafted(p);
+    // The quick version that fills the wait for Gemini isn't news.
+    if (!(opts?.offline && d.workflow.drafterInfo.kind === "gemini")) for (const e of draftEntries(p)) void d.activity.add(e);
     return p;
   };
 
@@ -74,12 +127,18 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       return reply.status(413).send({ error: req.routeOptions.url === HEAR_ROUTE ? "That recording is too long. Ask in a few words." : "That file is over 5 MB. Export one month at a time." });
     }
     const status = (err as { statusCode?: number }).statusCode ?? 500;
-    if (status >= 500) app.log.error(err);
+    if (status >= 500) {
+      app.log.error(err);
+      void activity.add({ who: "marginloop", tone: "problem", text: "Something went wrong inside MarginLoop." });
+    }
     return reply.status(status).send({ error: status >= 500 ? "Internal error" : (err as Error).message });
   });
 
   // Must come before the routes: every /api route after this needs a signed-in visitor.
-  registerAuth(app, deps.auth);
+  registerAuth(app, {
+    ...deps.auth,
+    onTry: (ok) => void activity.add(ok ? { who: "seller", tone: "note", text: "Someone signed in with the passcode." } : { who: "seller", tone: "problem", text: "Someone tried a wrong passcode." }),
+  });
 
   app.get("/api/health", async () => ({
     ok: true,
@@ -94,7 +153,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const { id, told, notes, files } = dataset(req);
     return { kind: id === demo.id ? "demo" : "upload", told, notes, files };
   });
-  registerUploads(app, uploads, engine.ds.boxes, (byGemini) => roster.readColumns(byGemini));
+  registerUploads(app, uploads, engine.ds.boxes, (byGemini) => roster.readColumns(byGemini), (d) => void d.activity.add({ who: "seller", tone: "done", text: "You added your own sheets.", page: "analyze" }));
 
   // 1. Analyze the margin drop.
   app.get("/api/analysis", async (req) => dataset(req).engine.analysis);
@@ -138,13 +197,21 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<{ Params: { id: string }; Body: { draftHash?: string; approvedBy?: string } }>(
     "/api/proposals/:id/approve",
     async (req, reply) => {
-      const res = await dataset(req).workflow.approve(req.params.id, req.body ?? {});
+      const d = dataset(req);
+      const res = await d.workflow.approve(req.params.id, req.body ?? {}).catch((err: unknown) => {
+        if (err instanceof HttpError) void d.activity.add({ who: "marginloop", tone: "problem", text: `The plan wasn't saved. ${sentence(err.message)}`, page: "plan" });
+        throw err;
+      });
+      if (res.created) void d.activity.add({ who: "seller", tone: "done", text: `${res.ticket.approvedBy} said yes to the plan. It was saved as ${res.ticket.ticketId}.`, page: "plan" });
       return reply.status(res.created ? 201 : 200).send(res);
     },
   );
-  app.post<{ Params: { id: string }; Body: { reason?: string } }>("/api/proposals/:id/reject", async (req) =>
-    dataset(req).workflow.reject(req.params.id, req.body?.reason),
-  );
+  app.post<{ Params: { id: string }; Body: { reason?: string } }>("/api/proposals/:id/reject", async (req) => {
+    const d = dataset(req);
+    const p = await d.workflow.reject(req.params.id, req.body?.reason);
+    void d.activity.add({ who: "seller", tone: "done", text: "You said no to the plan. Nothing was started.", page: "plan" });
+    return p;
+  });
 
   app.get("/api/tickets", async (req) => ({ tickets: await dataset(req).workflow.listTickets() }));
   app.get<{ Params: { id: string } }>("/api/tickets/:id", async (req) => dataset(req).workflow.getTicket(req.params.id));
@@ -154,7 +221,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const d = dataset(req);
     // An upload has no later sheet yet, and must never be checked against the demo's trial.
     if (d.id !== demo.id) throw new HttpError(409, "Verify isn't available for uploaded sheets yet.");
-    return d.workflow.verifyTicket(req.params.id);
+    const before = await d.workflow.getTicket(req.params.id);
+    const res = await d.workflow.verifyTicket(req.params.id);
+    // Opening the result screen checks again. Only a new answer is news.
+    if (before.verification?.verdict !== res.verification.verdict) void d.activity.add({ who: "marginloop", tone: "done", text: `MarginLoop checked the payments. ${VERDICT[res.ticket.status]}`, page: "verify" });
+    return res;
   });
 
   // 5. Ask TriageAgent to dispute the overcharged shipping. Only the demo's made-up orders are ever sent.
@@ -208,7 +279,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   // 8. The helper sellers talk or type to.
-  registerHelper(app, (req) => dataset(req).engine, deps.helper ?? {});
+  registerHelper(app, (req) => dataset(req).engine, deps.helper ?? {}, {
+    notHeard: (req, why) => void dataset(req).activity.add({ who: "gemini", tone: "problem", text: why }),
+    advised: (req) => void dataset(req).activity.add({ who: "gemini", tone: "done", text: "Gemini gave advice in the chat, and MarginLoop put in your numbers." }),
+  });
+
+  // 9. What happened, when, and who did it.
+  app.get("/api/activity", async (req) => ({ entries: await dataset(req).activity.list() }));
 
   // Who works with MarginLoop. The check wakes the other agents, so it's separate from the quick answer.
   const agents = async () => ({

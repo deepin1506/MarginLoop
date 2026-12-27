@@ -556,6 +556,24 @@ button .spinner, .file .spinner { margin-right: 8px; }
 }
 
 /* Tablet: brand and seller on top, steps in a row that stays in view */
+/* Activity */
+.log-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.log-filter button { min-height: 44px; border-radius: 22px; padding: 6px 18px; }
+.log-filter button[aria-pressed="true"] { background: var(--button); border-color: var(--button); color: #fff; }
+.log ol { list-style: none; margin: 0; padding: 0; }
+.log li { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 14px 0; border-top: 1px solid var(--border); }
+.log li:first-child { border-top: 0; padding-top: 2px; }
+.log li:last-child { padding-bottom: 0; }
+.log p { margin: 0; overflow-wrap: anywhere; }
+.log-mark { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--tint); }
+.log-mark .icon { stroke: var(--accent); }
+.log .problem .log-mark { background: color-mix(in srgb, var(--critical) 14%, transparent); }
+.log .problem .log-mark .icon { stroke: var(--bad-text); }
+.log-who { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.log-who time { color: var(--text-secondary); font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.log-who .badge { margin: 0; padding: 1px 9px; font-size: 13.5px; }
+.activity-foot a { display: inline-block; padding: 8px 0; color: var(--accent); }
+
 @media (max-width: 1079px) {
   .shell { display: block; position: relative; padding-top: 64px; }
   .rail { display: contents; }
@@ -607,6 +625,9 @@ button .spinner, .file .spinner { margin-right: 8px; }
   .mic-note { margin: 4px 0 8px; font-size: 13.5px; line-height: 1.35; }
   .steps a[aria-current] .icon { stroke: var(--accent); }
   .steps small { display: none; }
+  .steps .activity-link { display: none; } /* the bar is full, so the link is under every screen */
+  .log li { grid-template-columns: 42px minmax(0, 1fr); }
+  .log li .button { grid-column: 2; justify-self: start; }
   .rail .help-button { top: 8px; right: 10px; padding: 4px 12px 4px 9px; gap: 6px; font-size: 15px; }
   .rail .language { top: 8px; right: 104px; }
   .rail .language .icon { display: none; }

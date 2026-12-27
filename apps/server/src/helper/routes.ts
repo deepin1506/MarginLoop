@@ -17,6 +17,12 @@ export interface HelperDeps {
   say?: Say; // the device's own voice when unset
 }
 
+/** What went wrong or was answered. Never what the seller asked. */
+export interface HelperEvents {
+  notHeard: (req: FastifyRequest, why: string) => void;
+  advised: (req: FastifyRequest) => void;
+}
+
 export const HEAR_ROUTE = "/api/helper/hear";
 
 const MAX_BEFORE = 3;
@@ -30,7 +36,7 @@ function askedBefore(x: unknown): { said: string; topic: string }[] {
 }
 
 /** `engineOf` gives the shop the seller is looking at: the sample, or their own sheets. */
-export function registerHelper(app: FastifyInstance, engineOf: (req: FastifyRequest) => Engine, { transcribe, findTopic, say }: HelperDeps): void {
+export function registerHelper(app: FastifyInstance, engineOf: (req: FastifyRequest) => Engine, { transcribe, findTopic, say }: HelperDeps, events?: HelperEvents): void {
   app.addContentTypeParser("audio/wav", { parseAs: "buffer", bodyLimit: MAX_AUDIO_BYTES }, (_req, body, done) => done(null, body));
 
   app.post<{ Querystring: { lang?: unknown } }>(HEAR_ROUTE, { bodyLimit: MAX_AUDIO_BYTES }, async (req) => {
@@ -41,8 +47,10 @@ export function registerHelper(app: FastifyInstance, engineOf: (req: FastifyRequ
       return { text: await transcribe(req.body, req.query.lang) };
     } catch (err) {
       app.log.error(err);
-      if (err instanceof LlmError && err.temporary) throw new HttpError(503, "Google's speech service is busy. Try again, or type your question.");
-      throw new HttpError(502, "Talking isn't working right now. Type your question instead.");
+      const busy = err instanceof LlmError && err.temporary;
+      const why = busy ? "Google's speech service is busy. Try again, or type your question." : "Talking isn't working right now. Type your question instead.";
+      events?.notHeard(req, why);
+      throw new HttpError(busy ? 503 : 502, why);
     }
   });
 
@@ -75,7 +83,9 @@ export function registerHelper(app: FastifyInstance, engineOf: (req: FastifyRequ
     if (!findTopic) return { topic: "none" };
     const engine = engineOf(req);
     try {
-      return await findTopic({ question: question.trim().slice(0, MAX_QUESTION), lang: isSpeechLang(lang) ? lang : "en", before: askedBefore(before), facts: factsFor(engine) });
+      const found = await findTopic({ question: question.trim().slice(0, MAX_QUESTION), lang: isSpeechLang(lang) ? lang : "en", before: askedBefore(before), facts: factsFor(engine) });
+      if (found.topic === "advice") events?.advised(req);
+      return found;
     } catch (err) {
       app.log.error(err);
       return { topic: "none" }; // the seller gets the list of questions instead of an error

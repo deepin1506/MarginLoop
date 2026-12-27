@@ -17,10 +17,10 @@ export type Of = "profit" | ComponentKey;
 export type LookupTopic = `area:${Of}` | `size:${Of}` | `total:${Of | "orders"}` | `order:${string}` | "returned" | "worst";
 export type Topic =
   | MoreTopic | LookupTopic | "order" | "advice" | "bye"
-  | "why" | "plan" | "saving" | "approve" | "result" | "next" | "upload" | "helpers" | "complaint" | "privacy" | "use" | "hello" | "none"
+  | "why" | "plan" | "saving" | "approve" | "result" | "next" | "upload" | "helpers" | "activity" | "complaint" | "privacy" | "use" | "hello" | "none"
   | `lang:${Lang}` | CostTopic | WordTopic;
 
-const PLAIN: Topic[] = ["why", "plan", "saving", "approve", "result", "next", "upload", "helpers", "complaint", "privacy", "use", "hello", "bye", "order", "none", "lang:hi", "lang:en", "more:why", "more:saving"];
+const PLAIN: Topic[] = ["why", "plan", "saving", "approve", "result", "next", "upload", "helpers", "activity", "complaint", "privacy", "use", "hello", "bye", "order", "none", "lang:hi", "lang:en", "more:why", "more:saving"];
 const PARTS = Object.keys(COMPONENT_WORDS) as ComponentKey[];
 /** Answered here, from the figures on screen. */
 export const ALL_TOPICS: Topic[] = [
@@ -45,6 +45,7 @@ export function pageOf(topic: Topic): PageId | undefined {
   if (topic === "plan" || topic === "saving" || topic === "more:saving" || topic === "approve") return "plan";
   if (topic === "result" || topic === "complaint") return "verify";
   if (topic === "helpers") return "agents";
+  if (topic === "activity") return "activity";
   return undefined;
 }
 
@@ -173,6 +174,8 @@ export function replyTo(topic: Topic, shop: Shop): Reply {
       return { lines: [t("TriageAgent can prepare a complaint about delivery charges that are too high."), t("Nothing is sent until you read it and say yes."), ...(ticket ? [] : [t("It is on the result screen. First say yes to the plan.")])], page: ticket ? page : "plan" };
     case "helpers":
       return { lines: [t("Gemini writes the plan, and a second AI checks the words."), t("Drilldown looks for reasons, and TriageAgent prepares complaints."), t("None of them can say yes for you.")], page };
+    case "activity":
+      return { lines: [t("The activity screen lists what happened, when, and who did it."), t("Anything that didn't work is there too.")], page };
     case "privacy":
       return { lines: [t("Your sheets aren't saved. They go when you close this tab."), t("When you talk to me, Google turns your voice into text. MarginLoop doesn't keep the recording."), t("Gemini, made by Google, sees the numbers it needs to write your plan and answer some questions."), t("Google may use what Gemini sees and hears to improve its products."), ...(shop.naturalVoice ? [t("When something is read aloud, Microsoft's voice service gets those words. It says it doesn't keep them.")] : [])] };
     case "use":

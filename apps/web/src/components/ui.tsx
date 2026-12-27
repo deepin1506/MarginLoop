@@ -87,6 +87,7 @@ const PATHS = {
   help: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM9.7 9.6a2.3 2.3 0 1 1 3.5 2c-.8.5-1.2 1-1.2 2M12 16.6v.01",
   bulb: "M9 17.5h6M10 20.5h4M8.6 14.5a5.8 5.8 0 1 1 6.8 0c-.5.4-.7.9-.7 1.5v1.5H9.3V16c0-.6-.2-1.1-.7-1.5Z",
   clock: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM12 7.5V12l3 2",
+  person: "M12 4a3.8 3.8 0 1 0 0 7.6A3.8 3.8 0 0 0 12 4ZM4.8 20c.6-4 3.4-6 7.2-6s6.600 2 7.2 6",
   mic: "M12 3.5a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0-3-3ZM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6",
   speaker: "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4ZM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11",
   stop: "M7 7h10v10H7V7Z",
@@ -95,7 +96,7 @@ const PATHS = {
 } as const;
 export type IconName = keyof typeof PATHS;
 export type StepId = "analyze" | "plan" | "verify";
-export type PageId = StepId | "agents";
+export type PageId = StepId | "agents" | "activity";
 
 /** Always beside words, never instead of them. */
 export function Icon({ name }: { name: IconName }) {

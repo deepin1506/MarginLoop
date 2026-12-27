@@ -1,3 +1,4 @@
+import type { ActivityEntry } from "../activity";
 import type { Dispute } from "../agents/disputes";
 import type { Explanation } from "../agents/explanations";
 import type { WordingCheck } from "../critic/critic";
@@ -73,4 +74,7 @@ export interface Store {
   putDispute(d: Dispute): Promise<void>;
   getExplanation(id: string): Promise<Explanation | null>;
   putExplanation(x: Explanation): Promise<void>;
+  putActivity(e: ActivityEntry): Promise<void>;
+  /** The newest entries, oldest first. */
+  listActivity(limit: number): Promise<ActivityEntry[]>;
 }

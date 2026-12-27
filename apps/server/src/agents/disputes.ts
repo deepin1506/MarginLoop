@@ -76,6 +76,8 @@ export interface DisputeOptions {
   pollMs?: number;
   giveUpMs?: number;
   onError?: (err: unknown) => void;
+  /** Told once about each new line of the history. */
+  onEvent?: (e: DisputeEvent) => void;
 }
 
 export class Disputes {
@@ -85,6 +87,7 @@ export class Disputes {
   private readonly pollMs: number;
   private readonly giveUpMs: number;
   private readonly onError: (err: unknown) => void;
+  private readonly onEvent?: (e: DisputeEvent) => void;
 
   constructor(
     private readonly engine: Engine,
@@ -96,6 +99,7 @@ export class Disputes {
     this.pollMs = opts.pollMs ?? 1_500;
     this.giveUpMs = opts.giveUpMs ?? 180_000;
     this.onError = opts.onError ?? (() => {});
+    this.onEvent = opts.onEvent;
   }
 
   private get id(): string {
@@ -311,7 +315,10 @@ export class Disputes {
     d.updatedAt = this.now().toISOString();
     const text = EVENT[d.state](d);
     const last = d.history?.at(-1);
-    if (last?.state !== d.state || last.text !== text) d.history = [...(d.history ?? []), { at: d.updatedAt, state: d.state, text }].slice(-MAX_HISTORY);
+    const isNew = last?.state !== d.state || last.text !== text;
+    const event = { at: d.updatedAt, state: d.state, text };
+    if (isNew) d.history = [...(d.history ?? []), event].slice(-MAX_HISTORY);
     await this.store.putDispute(d);
+    if (isNew) this.onEvent?.(event);
   }
 }

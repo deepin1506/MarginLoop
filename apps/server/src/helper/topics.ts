@@ -16,6 +16,7 @@ export const TOPICS: Record<string, string> = {
   next: "what to do now or next in the app",
   upload: "using their own order sheets or files",
   helpers: "who or what the AI helpers are",
+  activity: "the list of what happened in the app, when, and who did it",
   complaint: "a complaint about delivery charges that are too high",
   privacy: "who can see their data or voice, and what is kept",
   use: "how to use the app, or what the helper can do",

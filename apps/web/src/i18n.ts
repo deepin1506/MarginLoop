@@ -144,7 +144,7 @@ function known(text: string, depth: number): string | null {
       const value = found[i + 1]!;
       const inside = AS_IS.has(name) ? { text: value, whole: true } : translate(value, depth + 1);
       // A value never runs into the next sentence, and a whole clause can't stay in English unnoticed.
-      if (name === "why" ? !inside.whole : !AS_IS.has(name) && value.search(BREAK) >= 0) whole = false;
+      if (name === "why" ? !inside.whole : (name === "name" || !AS_IS.has(name)) && value.search(BREAK) >= 0) whole = false;
       vars[name] = inside.text;
     });
     if (whole) return fill(p.to, vars);

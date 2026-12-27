@@ -19,7 +19,7 @@ beforeAll(() => setLang("hi"));
 afterAll(() => setLang("en"));
 
 /** Names of things in the code, not words on a screen. */
-const NOT_SHOWN = new Set(["", "up", "down", "now bad", "now good", "TriageAgent", "Drilldown"]);
+const NOT_SHOWN = new Set(["", "up", "down", "now bad", "now good", "TriageAgent", "Drilldown", "Gemini"]);
 const placeholders = (s: string) => [...new Set(s.match(/\{\w+\}/g) ?? [])].sort();
 
 describe("the Hindi dictionary", () => {
@@ -86,6 +86,12 @@ describe("what the server says, in Hindi", () => {
     expectHindi(await post(`/api/tickets/${ticket.ticketId}/verify`), 10);
   });
 
+  it("translates what happened", async () => {
+    const { entries } = await get("/api/activity");
+    expect(entries.length).toBeGreaterThanOrEqual(3);
+    expectHindi(entries, 3, /\.(id|at|who|tone|page)$/);
+  });
+
   it("translates the questions, the helpers and the errors", async () => {
     expectHindi(await get("/api/explain"), 4);
     expectHindi(await get("/api/agents"), 0);
@@ -138,6 +144,16 @@ it.each([
   "That recording can't be read. Try again, or type your question.",
   "That recording is too long. Ask in a few words.",
   "Drilldown isn't answering. It may still be waking up. Try again in a minute.",
+  "Gemini didn't write the plan. Something went wrong.",
+  "The plan wasn't saved. The draft you approved is not the current draft. Reload the preview.",
+  "The plan was stopped, because it didn't pass the checks.",
+  "The second AI check of the plan didn't run.",
+  "You asked Drilldown: “Why did profit per order go down?”",
+  "Drilldown couldn't answer. Drilldown isn't answering. It may still be waking up. Try again in a minute.",
+  "MarginLoop checked the payments. The goal was reached.",
+  "Someone tried a wrong passcode.",
+  "You added your own sheets.",
+  "Gemini gave advice in the chat, and MarginLoop put in your numbers.",
   "The Gemini usage limit was reached. The columns below were matched by name instead, so check them closely.",
 ])("knows a message the sample shop never shows: %s", (text) => expectHindi(text, 1));
 
