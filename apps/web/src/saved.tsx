@@ -1,6 +1,7 @@
 // In the demo without internet, what the AI helpers say was saved earlier (apps/server/src/demo.ts). This marks it everywhere it shows.
 
 import { shortDate } from "./format";
+import { currentDataset } from "./api";
 import { t } from "./i18n";
 import type { Health } from "./types";
 
@@ -18,7 +19,9 @@ export function SavedMark({ of }: { of: keyof Saved }) {
 export function SavedBanner() {
   return saved ? (
     <p className="saved-banner" role="note">
-      <b>{t("Demo without internet.")}</b> {t("MarginLoop calculates the numbers now. What the AI helpers say was saved earlier, and is marked. Nothing is sent to anyone.")}
+      <b>{t("Demo without internet.")}</b> {currentDataset.get() === null
+        ? t("MarginLoop calculates the numbers now. What the AI helpers say was saved earlier, and is marked. Nothing is sent to anyone.")
+        : t("MarginLoop calculates the numbers now. The AI helpers' saved answers are only for the first sample shop, so here it works without them.")}
     </p>
   ) : null;
 }

@@ -25,7 +25,7 @@ export interface TabRef {
 }
 
 export interface Dataset {
-  id: string; // "demo", or a random ID nobody can guess
+  id: string; // "demo", "shop-…" for another sample shop, or a random ID nobody can guess
   engine: Engine;
   workflow: Workflow;
   told: Told[];

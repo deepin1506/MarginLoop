@@ -149,7 +149,7 @@ function Tour({ onClose }: { onClose: () => void }) {
 }
 
 /** Slides up from the bottom on a phone, and sits in the middle on a laptop. */
-function Sheet({ title, top, className = "", onClose, children }: { title: string; top?: ReactNode; className?: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, top, className = "", onClose, children }: { title: string; top?: ReactNode; className?: string; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = box.current!;

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../../server/src/app";
@@ -124,6 +124,27 @@ describe("what the server says, in Hindi", () => {
     const about = (await app.inject({ url: "/api/dataset", headers: { "x-dataset-id": datasetId } })).json();
     expectHindi(about, 1);
     expectHindi(await post("/api/uploads", body), 1); // the files were used, and are gone
+  });
+});
+
+describe.each(readdirSync(join(FIXTURES, "shops")))("the sample shop %s, in Hindi", (id) => {
+  it("translates its name, its figures, its plan and its result", async () => {
+    const shop = new Engine(join(FIXTURES, "shops", id));
+    const app = await buildApp({ engine, store: new MemoryStore(), drafter: new FakeDrafter(), shops: [{ id, engine: shop, store: new MemoryStore() }] });
+    const headers = { "x-dataset-id": `shop-${id}` };
+    const get = async (url: string) => (await app.inject({ url, headers })).json();
+    const post = async (url: string, payload: object = {}) => (await app.inject({ method: "POST", url, headers, payload })).json();
+
+    const { seller, sku, boxes } = shop.ds;
+    expect([seller.name, seller.city, sku.title, ...boxes.map((b) => b.description)].filter((x) => !isTranslated(x))).toEqual([]);
+    expectHindi(await get("/api/analysis"), 3);
+    expectHindi(await get("/api/forecast"), 5);
+    expectHindi(await get("/api/explain"), 2);
+    const plan = await post("/api/proposals");
+    expectHindi(plan, 1);
+    if (!plan.proposalId) return; // nothing worth trying in this shop
+    const { ticket } = await post(`/api/proposals/${plan.proposalId}/approve`, { draftHash: plan.draftHash, approvedBy: "Asha" });
+    expectHindi(await post(`/api/tickets/${ticket.ticketId}/verify`), 5);
   });
 });
 

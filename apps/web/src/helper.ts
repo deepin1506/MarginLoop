@@ -72,7 +72,9 @@ export interface Reply {
   orders?: string[];
 }
 
-const biggest = (a: MarginAnalysis, fell: boolean) => (fell ? a.drivers : [...a.drivers].reverse()).filter((d) => (fell ? d.delta < -0.005 : d.delta > 0.005)).slice(0, 3);
+/** The three biggest reasons. Beside the first, anything under ₹1 an order is too small to be called one. */
+export const biggest = (a: MarginAnalysis, fell: boolean) =>
+  (fell ? a.drivers : [...a.drivers].reverse()).filter((d, i) => (fell ? -d.delta : d.delta) > (i ? 1 : 0.005)).slice(0, 3);
 
 /** The change to try, or why there is none. */
 function fixLine(f: BoxForecast): string {

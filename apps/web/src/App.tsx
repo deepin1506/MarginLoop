@@ -10,16 +10,19 @@ import { HelpButton, HelpProvider } from "./components/Help";
 import { LanguagePicker } from "./components/language";
 import { ScreenSkeleton } from "./components/loading";
 import { useSignOut } from "./components/SignInGate";
+import { ShopPicker } from "./components/ShopPicker";
 import { PlanSection } from "./components/PlanSection";
 import { useToast } from "./components/toast";
 import { Brand, Icon, type PageId, type StepId } from "./components/ui";
 import { UploadPanel } from "./components/UploadPanel";
 import { VerifySection } from "./components/VerifySection";
 import { HOME, type FollowKind } from "./follow";
+import { fixState } from "./fix";
 import { inr } from "./format";
 import { t, tr } from "./i18n";
 import { LiveProvider } from "./live";
 import { SavedBanner, setSaved } from "./saved";
+import { FIRST_SHOP, SAMPLES } from "./shops";
 import { stopSpeaking, setNaturalVoice } from "./voice";
 import type { BoxForecast, DatasetInfo, Health, MarginAnalysis, Ticket } from "./types";
 
@@ -58,10 +61,14 @@ function usePage(steps: StepId[]): PageId {
   return hash === "agents" || hash === "activity" ? hash : (steps.find((s) => s === hash) ?? "analyze");
 }
 
+const isUploadId = (id: string | null) => id?.startsWith("up_") ?? false;
+const sample = (id: string | null) => SAMPLES[id ?? FIRST_SHOP] ?? SAMPLES[FIRST_SHOP]!;
+
 export function App() {
   const [data, setData] = useState<Loaded | null>(null);
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const [asking, setAsking] = useState(false);
   const stopAsking = useCallback(() => setAsking(false), []);
   const [error, setError] = useState<string | null>(null);
@@ -120,10 +127,10 @@ export function App() {
     setUploading(false);
     location.hash = "analyze";
     window.scrollTo(0, 0);
-    void load().then((ok) => ok && toast.show({ id: "dataset", tone: "ok", text: datasetId ? t("Your sheets are in. These are your numbers.") : t("You're looking at the sample shop again.") }));
+    void load().then((ok) => ok && toast.show({ id: "dataset", tone: "ok", text: isUploadId(datasetId) ? t("Your sheets are in. These are your numbers.") : t("This is a sample shop: {problem}.", { problem: t(sample(datasetId).problem) }) }));
   };
 
-  const isUpload = data ? data.info.kind === "upload" : currentDataset.get() !== null;
+  const isUpload = data ? data.info.kind === "upload" : isUploadId(currentDataset.get());
   const steps = isUpload ? STEP_IDS.filter((s) => s !== "verify") : STEP_IDS;
   const step = usePage(steps);
 
@@ -156,12 +163,13 @@ export function App() {
   const change = data?.analysis.waterfall.totalDelta ?? 0;
   const notes: Record<StepId, string> = {
     analyze: data ? t(change < 0 ? "{amount} less an order" : "{amount} more an order", { amount: inr(Math.abs(change)) }) : "",
-    plan: !data ? "" : ticket ? t("You said yes") : t("Save {amount} an order", { amount: inr(data.forecast.savingsPerOrder.total) }),
-    verify: !data ? "" : ticket ? t(VERIFY_NOTE[ticket.status]) : t("After your yes"),
+    plan: !data ? "" : ticket ? t("You said yes") : fixState(data.forecast) !== "worth_trying" ? t("No change needed") : t("Save {amount} an order", { amount: inr(data.forecast.savingsPerOrder.total) }),
+    verify: !data ? "" : ticket ? t(VERIFY_NOTE[ticket.status]) : fixState(data.forecast) === "worth_trying" ? t("After your yes") : t("Nothing to check"),
   };
   const done = (s: StepId) => (s === "plan" && !!ticket) || (s === "verify" && ticket?.status === "trial_met");
   const upload = () => {
     setAsking(false);
+    setChoosing(false);
     setUploading(true);
     window.scrollTo(0, 0);
   };
@@ -169,8 +177,8 @@ export function App() {
     <section className="card shop">
       <p><b>{isUpload ? t("These are your own numbers.") : t("This is a sample shop.")}</b> {isUpload ? t("They aren't saved, and they go when you close this tab.") : t("Do you want to see your own numbers?")}</p>
       <div>
+        <button onClick={() => setChoosing(true)}>{isUpload ? t("Back to the sample shops") : t("Try another shop")}</button>
         <button onClick={upload}>{isUpload ? t("Upload again") : t("Use my own sheets")}</button>
-        {isUpload && <button onClick={() => show(null)}>{t("Back to the sample shop")}</button>}
       </div>
     </section>
   );
@@ -219,6 +227,7 @@ export function App() {
               <b>{tr(seller.name)}</b>
               <small>{[tr(seller.city), seller.synthetic ? t("Sample data") : t("Not saved")].filter(Boolean).join(" · ")}</small>
             </div>
+            {!uploading && <button className="change-shop" onClick={() => setChoosing(true)}>{t("Change shop")}</button>}
           </div>
         )}
         {!seller && <div className="seller" />}
@@ -227,6 +236,9 @@ export function App() {
 
       <main className="main">
         {data && <SavedBanner />}
+        {data && step === "analyze" && !uploading && (
+          <p className="shop-bar"><Icon name="bag" /><span><b>{tr(data.analysis.seller.name)}</b> <small>{isUpload ? t("Your own numbers") : t("Sample shop")}</small></span><button onClick={() => setChoosing(true)}>{t("Change shop")}</button></p>
+        )}
         {step !== "activity" && step !== "agents" && <WorkingStrip />}
         <Follow page={step} can={!uploading && !(asking && innerWidth < 700)} onBack={comeBack} />
         {notice && <p className="badge warn" role="status">{tr(notice)}</p>}
@@ -248,11 +260,11 @@ export function App() {
               </AnalyzeSection>
             </div>
             <div id="step-plan" hidden={step !== "plan"}>
-              <PlanSection active={step === "plan" && !uploading} forecast={data.forecast} isUpload={isUpload} health={data.health} ticket={ticket} onTicket={setTicket} defaultApprover={isUpload ? "" : "Kavita (owner)"} />
+              <PlanSection active={step === "plan" && !uploading} forecast={data.forecast} isUpload={isUpload} health={data.health} ticket={ticket} onTicket={setTicket} defaultApprover={isUpload ? "" : sample(currentDataset.get()).owner} />
             </div>
             {!isUpload && (
               <div id="step-verify" hidden={step !== "verify"}>
-                <VerifySection active={step === "verify" && !uploading} ticket={ticket} onTicket={setTicket} />
+                <VerifySection active={step === "verify" && !uploading} hasPlan={fixState(data.forecast) === "worth_trying"} ticket={ticket} onTicket={setTicket} />
               </div>
             )}
 
@@ -271,6 +283,7 @@ export function App() {
           </div>
         )}
       </main>
+      {choosing && <ShopPicker onClose={() => setChoosing(false)} onUpload={upload} onPick={(id) => { setChoosing(false); setAsking(false); show(id); }} />}
       {asking && data && (
         <Chat shop={{ analysis: data.analysis, forecast: data.forecast, ticket, isUpload, naturalVoice: data.health.naturalVoice, offline: data.health.saved !== undefined }} voice={data.health.voice ? "server" : data.health.saved ? "device" : null} page={step} onClose={stopAsking} onUpload={upload} onTicket={setTicket} />
       )}

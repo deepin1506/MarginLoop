@@ -12,6 +12,8 @@ export interface Config {
   webDist: string;
   store: "memory" | "file" | "firestore";
   dataFile: string;
+  /** More sample shops, one folder each (scripts/generate-shops.ts). */
+  shopsDir: string;
   firestore: { projectId?: string; databaseId?: string };
   drafter: "auto" | "gemini" | "fake";
   geminiApiKey?: string;
@@ -57,6 +59,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     // Without a passcode, only this computer can open the app. Otherwise anyone on the same Wi-Fi could.
     host: env.HOST ?? (passcode ? "0.0.0.0" : "127.0.0.1"),
     fixturesDir: env.FIXTURES_DIR ?? join(root, "fixtures"),
+    shopsDir: env.SHOPS_DIR ?? join(root, "fixtures", "shops"),
     promptsDir: env.PROMPTS_DIR ?? join(root, "prompts"),
     webDist: env.WEB_DIST ?? join(root, "apps", "web", "dist"),
     store: demo ? "memory" : ((env.STORE as Config["store"]) ?? "file"), // every demo starts from the beginning

@@ -421,7 +421,7 @@ function useResult(ticket: Ticket | null, onTicket: (t: Ticket) => void) {
     return () => void (here = false);
   }, [id, tries]);
   const a = v && answerOf(v);
-  return { error, lines: a ? [a.title + stop(), `${inr(a.saved)} ${a.savedOn}${stop()}`, a.text] : [], retry: () => setTries((n) => n + 1) };
+  return { error, lines: a ? [a.title + stop(), `${inr(Math.abs(a.saved))} ${a.savedOn}${stop()}`, a.text] : [], retry: () => setTries((n) => n + 1) };
 }
 
 /** Drilldown looks into one cost, and each thing it does shows here as it happens. */

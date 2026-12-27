@@ -223,3 +223,12 @@ export type Lookup =
   | { kind: "returned"; months: { label: string; orders: number; returned: number; damaged: number; cost: number }[] }
   | { kind: "worst"; month: string; orders: number; losing: number; lost: number; worst: OrderFact[] }
   | { kind: "order"; order: OrderFact | null; matches: string[]; months: string[] };
+
+/** One of the sample shops to choose from. `change` is in profit per order. */
+export interface SampleShop {
+  id: string;
+  name: string;
+  city: string;
+  product: string;
+  change: number;
+}

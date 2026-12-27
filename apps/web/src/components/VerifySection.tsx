@@ -22,7 +22,7 @@ const ROWS = [
   { k: "returns", label: "Returns" },
 ] as const;
 
-export function VerifySection({ active, ticket, onTicket }: { active: boolean; ticket: Ticket | null; onTicket: (t: Ticket) => void }) {
+export function VerifySection({ active, hasPlan, ticket, onTicket }: { active: boolean; /** False when no change is worth suggesting. */ hasPlan: boolean; ticket: Ticket | null; onTicket: (t: Ticket) => void }) {
   const [v, setV] = useState<TrialVerification | null>(null);
   const [groups, setGroups] = useState<GroupComparison | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +51,14 @@ export function VerifySection({ active, ticket, onTicket }: { active: boolean; t
     if (active && id && !v) void verify();
   }, [active, id]);
 
+  if (!ticket && !hasPlan) {
+    return (
+      <>
+        <PageHead title={t("Nothing to check here")}>{t("The box is fine as it is in this shop, so there's no plan and no result to wait for.")}</PageHead>
+        <NextBar text={t("Look at what lowered the profit")}><a className="button primary" href="#analyze">{t("See the problem")}</a></NextBar>
+      </>
+    );
+  }
   if (!ticket) {
     return (
       <>
@@ -90,7 +98,7 @@ export function VerifySection({ active, ticket, onTicket }: { active: boolean; t
       tone: returnsProven ? "ok" : "warn",
       text: returnsProven
         ? t("Returns cost {amount} less on each order.", { amount: inr(v.observedSavings.returns) })
-        : <><Term id="returns">{t("Returns")}</Term>: {t(v.observedSavings.returns >= 0 ? "{amount} less an order, but only {n} items came back. It's too early to thank the new box." : "{amount} more an order, but only {n} items came back. It's too early to blame the new box.", { amount: inr(Math.abs(v.observedSavings.returns)), n: v.returnedSettledOrders })}</>,
+        : <><Term id="returns">{t("Returns")}</Term>: {t(v.observedSavings.returns >= 0 ? "{amount} less an order, but only {items} came back. It's too early to thank the new box." : "{amount} more an order, but only {items} came back. It's too early to blame the new box.", { amount: inr(Math.abs(v.observedSavings.returns)), items: v.returnedSettledOrders === 1 ? t("1 item") : t("{n} items", { n: v.returnedSettledOrders }) })}</>,
     },
     ...(v.pending.length ? [{ key: "pending", icon: "clock" as const, tone: "warn", text: t("{n} more orders are waiting for payment. They aren't counted yet.", { n: count(v.pending.length) }) }] : []),
   ];
@@ -98,7 +106,7 @@ export function VerifySection({ active, ticket, onTicket }: { active: boolean; t
   return (
     <>
       <Progress at={4} done={3} />
-      <PageHead title={t("Did the smaller box help?")} action={<Listen id="page-verify" text={[a.title + stop(), `${inr(a.saved)} ${a.savedOn}${stop()}`, a.text, paid].join("\n")} />}>
+      <PageHead title={t("Did the smaller box help?")} action={<Listen id="page-verify" text={[a.title + stop(), `${inr(Math.abs(a.saved))} ${a.savedOn}${stop()}`, a.text, paid].join("\n")} />}>
         {t("This is a sample shop, so we jumped ahead to {date} to show you the result.", { date: longDate(v.settlementAsOf) })}
       </PageHead>
 
@@ -107,7 +115,7 @@ export function VerifySection({ active, ticket, onTicket }: { active: boolean; t
           <span className="answer-icon"><Icon name={a.tone === "ok" ? "verify" : a.tone === "warn" ? "clock" : "alert"} /></span>
           <div>
             <h2>{a.title}</h2>
-            <p className="answer-saved"><b className={a.saved < 0 ? "neg" : "pos"}>{inr(a.saved)}</b> {a.savedOn}</p>
+            <p className="answer-saved"><b className={a.saved < 0 ? "neg" : "pos"}>{inr(Math.abs(a.saved))}</b> {a.savedOn}</p>
             <p>{a.text} {paid}</p>
           </div>
         </div>
@@ -257,7 +265,7 @@ function GroupsCard({ c, beforeAfter }: { c: GroupComparison; beforeAfter: numbe
     <section className="card">
       <h2>{t("Was it the new box, or just December?")}</h2>
       <p className="muted">
-        {t("During the trial, every second single-mug order stayed in the old box. Both groups shipped on the same dates, so the season can't explain a difference between them.")}{" "}
+        {t("During the trial, every second single order stayed in the old box. Both groups shipped on the same dates, so the season can't explain a difference between them.")}{" "}
         {t("The {amount} above is measured differently: its returns part compares December with October.", { amount: inr(beforeAfter) })}
       </p>
       <ul className="ranges">

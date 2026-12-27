@@ -51,7 +51,7 @@ export function buildEvidence(engine: Engine): EvidencePack {
     why: `${x.zone}, ${x.status}, billed ${x.billedBeforeKg} kg → ${x.billedAfterKg} kg in ${f.toBox.boxCode}, saves ₹${r(x.saving)}`,
   }));
   const damaged = cur.lines
-    .filter((l) => l.settlement.returnCondition === "damaged" && l.order.qty === 1)
+    .filter((l) => l.settlement.returnCondition === "damaged" && l.order.qty === 1 && l.order.orderId !== returnedReplay?.orderId) // named once is enough
     .slice(0, 3)
     .map((l) => ({ orderId: l.order.orderId, why: `${l.order.zone}, returned damaged, returns cost ₹${r(l.amounts.returns)}` }));
   const excluded = f.excluded.slice(0, 2).map((x) => ({ orderId: x.orderId, why: `excluded: ${x.reason}` }));

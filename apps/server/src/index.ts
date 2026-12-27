@@ -1,3 +1,5 @@
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { A2AAgent, type AgentError } from "./agents/a2a-client";
 import { buildApp } from "./app";
 import { loadConfig, type Config } from "./config";
@@ -15,17 +17,23 @@ import { geminiSpeech } from "./helper/speech";
 import { geminiTopic } from "./helper/topics";
 import { GeminiJson, type GeminiOptions } from "./llm/gemini-json";
 import { TICKET_MAX_TRIES, TICKET_PER_TRY_MS, type TryLog } from "./llm/retry";
-import { createFirestoreStore } from "./store/firestore";
+import { openFirestore } from "./store/firestore";
 import { MemoryStore } from "./store/memory";
 import type { Store } from "./store/types";
 import { geminiSentences, type TranslateSentences } from "./translate";
 import { GeminiMapper, NameMapper, type SheetMapper } from "./upload/mapper";
 
-async function makeStore(cfg: Config): Promise<Store> {
-  if (cfg.store === "firestore") return createFirestoreStore(cfg.firestore);
-  if (cfg.store === "memory") return new MemoryStore();
-  return new MemoryStore(cfg.dataFile);
+/** Every sample shop keeps its plans, tickets and complaints apart from the others'. "" is the first shop. */
+async function makeStores(cfg: Config): Promise<(shop: string) => Store> {
+  if (cfg.store === "firestore") {
+    const open = await openFirestore(cfg.firestore);
+    return (shop) => open(shop ? `marginloop_${shop}` : "marginloop");
+  }
+  if (cfg.store === "memory") return () => new MemoryStore();
+  return (shop) => new MemoryStore(shop ? cfg.dataFile.replace(/(\.json)?$/, `-${shop}.json`) : cfg.dataFile);
 }
+
+const shopsIn = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((name) => existsSync(join(dir, name, "manifest.json"))).sort() : []);
 
 /** Gemini settings when it should be used, otherwise undefined. */
 function geminiKey(cfg: Config): string | undefined {
@@ -92,9 +100,11 @@ const online = () => ({
   helper,
   ...agents,
 });
+const storeOf = await makeStores(cfg);
 const app = await buildApp({
   engine,
-  store: await makeStore(cfg),
+  store: storeOf(""),
+  shops: shopsIn(cfg.shopsDir).map((id) => ({ id, engine: new Engine(join(cfg.shopsDir, id)), store: storeOf(id) })),
   ...(cfg.demoFile ? demoDeps(cfg.demoFile) : online()),
   webDist: cfg.webDist,
   mcp: cfg.mcp,

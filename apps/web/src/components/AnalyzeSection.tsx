@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, messageOf } from "../api";
 import { fixState } from "../fix";
-import { replyTo } from "../helper";
+import { biggest, replyTo } from "../helper";
 import { count, inr, inrSigned, pct } from "../format";
 import { stop, t, tr } from "../i18n";
 import type { BoxForecast, ComponentKey, DimensionKey, MarginAnalysis, SourceOrderRow, Ticket } from "../types";
@@ -35,7 +35,7 @@ export function AnalyzeSection({ analysis: a, forecast: f, ticket, isUpload, chi
 
   const change = a.current.profitPerOrder - a.baseline.profitPerOrder;
   const fell = change < 0;
-  const reasons = (fell ? a.drivers : [...a.drivers].reverse()).filter((d) => (fell ? d.delta < -0.005 : d.delta > 0.005)).slice(0, 3);
+  const reasons = biggest(a, fell);
   const amount = inr(Math.abs(change));
   const now = count(a.current.settledOrders);
   const before = count(a.baseline.settledOrders);
@@ -174,7 +174,7 @@ function AnalyzeDetails({ analysis, look, onLooked }: { analysis: MarginAnalysis
   const unitsChange = a.current.units / a.baseline.units - 1;
   const profitChange = a.current.profitPerOrder - a.baseline.profitPerOrder;
   const fell = profitChange < 0;
-  const reasons = (fell ? a.drivers : [...a.drivers].reverse()).filter((d) => (fell ? d.delta < -0.005 : d.delta > 0.005)).slice(0, 3);
+  const reasons = biggest(a, fell);
 
   return (
     <>

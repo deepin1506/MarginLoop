@@ -11,6 +11,7 @@ import { registerAuth, type AuthOptions } from "./auth";
 import type { Critic } from "./critic/critic";
 import type { SavedDates } from "./demo";
 import { DraftJobs, MAX_WAIT_MS } from "./draft-jobs";
+import { FakeDrafter } from "./drafter/fake";
 import type { Drafter, TicketDraft } from "./drafter/types";
 import type { Engine } from "./engine";
 import { HEAR_ROUTE, registerHelper, type HelperDeps } from "./helper/routes";
@@ -27,6 +28,8 @@ import { Workflow } from "./workflow";
 export interface AppDeps {
   engine: Engine;
   store: Store;
+  /** More sample shops to switch to. Each has its own store, so nothing of one shop shows up in another. */
+  shops?: { id: string; engine: Engine; store: Store }[];
   drafter: Drafter;
   critic?: Critic; // reads the wording of drafts Gemini wrote. Skipped when unset
   webDist?: string;
@@ -68,6 +71,15 @@ function draftEntries(p: Proposal): NewEntry[] {
   ];
 }
 
+/** A sample shop. Only its made-up orders are ever sent to the other agents, never an upload's. */
+interface Shop extends Dataset {
+  disputes: Disputes;
+  explanations: Explanations;
+  /** False where the other agents have nothing saved about this shop, in the demo without internet. */
+  hasAgents: boolean;
+}
+const SHOP = "shop-";
+
 const COMPONENT_KEYS = COMPONENTS.map((c) => c.key) as string[];
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -75,28 +87,32 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { engine } = deps;
   const uploads = new Uploads(engine, deps.drafter, deps.mapper ?? new NameMapper(), deps.now, deps.critic);
   const drafts = new DraftJobs(undefined, (err) => app.log.error(err));
-  const activity = new Activity(deps.store, deps.now, (err) => app.log.error(err), deps.saved !== undefined);
-  const demo: Dataset = { id: "demo", engine, workflow: new Workflow(engine, deps.store, deps.drafter, deps.now, deps.critic), told: [], notes: [], files: [], activity };
-
-  const disputes = new Disputes(engine, deps.store, deps.triageAgent, {
-    ...deps.disputes,
-    now: deps.now,
-    onError: (err) => app.log.error(err),
-    onEvent: (e) => void activity.add({ who: DISPUTE_WHO[e.state], tone: e.state === "failed" || e.state === "unconfirmed" ? "problem" : "done", text: e.text, page: "verify" }),
-  });
-  const explanations = new Explanations(engine, deps.store, deps.drilldown, {
-    ...deps.disputes,
-    now: deps.now,
-    onError: (err) => app.log.error(err),
-    onEvent: (question, x) =>
-      void activity.add(
-        x.state === "asking"
-          ? { who: "seller", tone: "done", text: `You asked Drilldown: “${question}”`, page: "analyze" }
-          : x.state === "done"
-            ? { who: "drilldown", tone: "done", text: `Drilldown answered: “${question}”`, page: "analyze" }
-            : { who: "drilldown", tone: "problem", text: `Drilldown couldn't answer. ${sentence(x.error ?? "Something went wrong.")}`, page: "analyze" },
-      ),
-  });
+  const openShop = (id: string, engine: Engine, store: Store, by: Pick<AppDeps, "drafter" | "critic" | "triageAgent" | "drilldown" | "saved">): Shop => {
+    const activity = new Activity(store, deps.now, (err) => app.log.error(err), by.saved !== undefined);
+    const agentOptions = { ...deps.disputes, now: deps.now, onError: (err: unknown) => app.log.error(err) };
+    const disputes = new Disputes(engine, store, by.triageAgent, {
+      ...agentOptions,
+      onEvent: (e) => void activity.add({ who: DISPUTE_WHO[e.state], tone: e.state === "failed" || e.state === "unconfirmed" ? "problem" : "done", text: e.text, page: "verify" }),
+    });
+    const explanations = new Explanations(engine, store, by.drilldown, {
+      ...agentOptions,
+      onEvent: (question, x) =>
+        void activity.add(
+          x.state === "asking"
+            ? { who: "seller", tone: "done", text: `You asked Drilldown: “${question}”`, page: "analyze" }
+            : x.state === "done"
+              ? { who: "drilldown", tone: "done", text: `Drilldown answered: “${question}”`, page: "analyze" }
+              : { who: "drilldown", tone: "problem", text: `Drilldown couldn't answer. ${sentence(x.error ?? "Something went wrong.")}`, page: "analyze" },
+        ),
+    });
+    const workflow = new Workflow(engine, store, by.drafter, deps.now, by.critic);
+    return { id, engine, workflow, told: [], notes: [], files: [], activity, disputes, explanations, hasAgents: !deps.saved || by.saved !== undefined };
+  };
+  const demo = openShop("demo", engine, deps.store, deps);
+  // What the AI helpers said was saved for the first shop only, so without internet the others do without them.
+  const helpers = deps.saved ? { drafter: new FakeDrafter() } : deps;
+  const shops = new Map([demo, ...(deps.shops ?? []).map((x) => openShop(`${SHOP}${x.id}`, x.engine, x.store, helpers))].map((x) => [x.id, x]));
+  const { activity } = demo; // also holds what belongs to no shop, such as signing in
   const roster = new Roster({ triageagent: deps.triageAgent, drilldown: deps.drilldown }, deps.critic, deps.now);
   const translations = new Translations(deps.translate, (err) => app.log.error(err));
   const draft = async (d: Dataset, opts?: { offline?: boolean }) => {
@@ -120,10 +136,18 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   /** The demo seller, or the upload named in the request. In a header, so the ID stays out of URLs and logs. */
   const dataset = (req: FastifyRequest): Dataset => {
     const id = req.headers["x-dataset-id"];
-    if (id === undefined || id === demo.id) return demo;
-    const found = typeof id === "string" ? uploads.get(id) : undefined;
+    if (id === undefined) return demo;
+    const found = typeof id === "string" ? (shops.get(id) ?? uploads.get(id)) : undefined;
     if (!found) throw new HttpError(410, "That upload is no longer available. Upload your sheets again.");
     return found;
+  };
+
+  /** The sample shop in the request, or undefined for an upload. */
+  const shopOf = (req: FastifyRequest): Shop | undefined => shops.get(dataset(req).id);
+  const sampleOnly = (req: FastifyRequest, what = "Disputes work"): Shop => {
+    const shop = shopOf(req);
+    if (!shop) throw new HttpError(409, `${what} only with the demo seller's sample orders.`);
+    return shop;
   };
 
   app.setErrorHandler((err, req, reply) => {
@@ -146,10 +170,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     onTry: (ok) => void activity.add(ok ? { who: "seller", tone: "note", text: "Someone signed in with the passcode." } : { who: "seller", tone: "problem", text: "Someone tried a wrong passcode." }),
   });
 
-  app.get("/api/health", async () => ({
+  app.get("/api/health", async (req) => ({
     ok: true,
     store: deps.store.kind,
-    drafter: demo.workflow.drafterInfo,
+    // Who writes the plans of this shop. Works for anyone who asks, so a health check never fails over a missing upload.
+    drafter: (shops.get(String(req.headers["x-dataset-id"])) ?? demo).workflow.drafterInfo,
     seller: engine.ds.seller.name,
     voice: deps.helper?.transcribe !== undefined,
     naturalVoice: deps.helper?.say !== undefined,
@@ -158,8 +183,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.get("/api/dataset", async (req) => {
     const { id, told, notes, files } = dataset(req);
-    return { kind: id === demo.id ? "demo" : "upload", told, notes, files };
+    return { kind: shops.has(id) ? "demo" : "upload", told, notes, files };
   });
+  // The sample shops to choose from, the first one first.
+  app.get("/api/shops", async () => ({
+    shops: [...shops.values()].map(({ id, engine: { ds, analysis } }) => ({
+      id, name: ds.seller.name, city: ds.seller.city, product: ds.sku.title,
+      change: analysis.current.profitPerOrder - analysis.baseline.profitPerOrder,
+    })),
+  }));
   registerUploads(app, uploads, engine.ds.boxes, (byGemini) => roster.readColumns(byGemini), (d) => void d.activity.add({ who: "seller", tone: "done", text: "You added your own sheets.", page: "analyze" }));
 
   // 1. Analyze the margin drop.
@@ -227,7 +259,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<{ Params: { id: string } }>("/api/tickets/:id/verify", async (req) => {
     const d = dataset(req);
     // An upload has no later sheet yet, and must never be checked against the demo's trial.
-    if (d.id !== demo.id) throw new HttpError(409, "Verify isn't available for uploaded sheets yet.");
+    if (!shops.has(d.id)) throw new HttpError(409, "Verify isn't available for uploaded sheets yet.");
     const before = await d.workflow.getTicket(req.params.id);
     const res = await d.workflow.verifyTicket(req.params.id);
     // Opening the result screen checks again. Only a new answer is news.
@@ -236,29 +268,26 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   // 5. Ask TriageAgent to dispute the overcharged shipping. Only the demo's made-up orders are ever sent.
-  const demoOnly = (req: FastifyRequest, what = "Disputes work") => {
-    if (dataset(req).id !== demo.id) throw new HttpError(409, `${what} only with the demo seller's sample orders.`);
-  };
   app.get<{ Querystring: { waitMs?: string } }>("/api/dispute", async (req) => {
-    demoOnly(req);
+    const { disputes } = sampleOnly(req);
     return disputes.view(Number(req.query.waitMs ?? 0) || 0);
   });
   app.post("/api/dispute", async (req, reply) => {
-    demoOnly(req);
+    const { disputes } = sampleOnly(req);
     return reply.status(202).send(await disputes.ask());
   });
   app.post<{ Body: { approved?: unknown; proposalHash?: unknown; approvedBy?: unknown } | null }>("/api/dispute/decision", async (req) => {
-    demoOnly(req);
+    const { disputes } = sampleOnly(req);
     return disputes.decide(req.body ?? {});
   });
 
   // 6. Ask Drilldown why a figure moved. Only totals of the demo's made-up orders are ever sent.
   app.get<{ Querystring: { waitMs?: string } }>("/api/explain", async (req) => {
-    demoOnly(req, "Drilldown works");
+    const { explanations } = sampleOnly(req, "Drilldown works");
     return explanations.view(Number(req.query.waitMs ?? 0) || 0);
   });
   app.post<{ Body: { question?: unknown; again?: unknown } | null }>("/api/explain", async (req, reply) => {
-    demoOnly(req, "Drilldown works");
+    const { explanations } = sampleOnly(req, "Drilldown works");
     return reply.status(202).send(await explanations.ask(req.body?.question, req.body?.again === true));
   });
 
@@ -268,12 +297,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (kind === "proposal") return ofDraft((await dataset(req).workflow.getProposal(id)).draft);
     if (kind === "ticket") return ofDraft((await dataset(req).workflow.getTicket(id)).draft);
     if (kind === "explanation") {
-      demoOnly(req, "Drilldown works");
+      const { explanations } = sampleOnly(req, "Drilldown works");
       const answer = (await explanations.view()).questions.find((q) => q.id === id)?.explanation?.result?.answer;
       return answer ? [answer] : [];
     }
     if (kind === "dispute") {
-      demoOnly(req);
+      const { disputes } = sampleOnly(req);
       const p = (await disputes.current())?.proposal;
       return p ? [p.ticket.short_description, p.ticket.description, p.why_this_team] : [];
     }
@@ -296,7 +325,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // 9. What happened, when, and who did it.
   // The page asks every few seconds, so it names the newest line it has. Without a newer one, only what's running is sent.
   const working = (d: Dataset): Working[] => {
-    if (d.id !== demo.id) return d.activity.working();
+    const shop = shops.get(d.id);
+    if (!shop) return d.activity.working();
+    const { disputes, explanations } = shop;
     const since = (at: string) => Math.max(0, (deps.now?.() ?? new Date()).getTime() - Date.parse(at));
     const dispute = disputes.working();
     return [
@@ -309,30 +340,30 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const d = dataset(req);
     const entries = await d.activity.list();
     const running = working(d);
-    const mine = d.id === demo.id;
+    const shop = shops.get(d.id);
     const now = (deps.now?.() ?? new Date()).toISOString();
-    const plan = planJob(entries, running, now, mine);
-    const [complaint, asked] = mine ? await Promise.all([disputes.latest(), explanations.asked()]) : [null, []];
+    const plan = planJob(entries, running, now, shop !== undefined);
+    const [complaint, asked] = shop ? await Promise.all([shop.disputes.latest(), shop.explanations.asked()]) : [null, []];
     const board = {
       jobs: inOrder([...(plan ? [plan] : []), ...(complaint ? [complaintJob(complaint)] : []), ...asked.map((x) => questionJob(x.question, x.explanation))]),
-      team: mine ? roster.team() : [],
+      team: !shop ? [] : shop.hasAgents ? roster.team() : roster.team().map(({ id }) => ({ id, state: "off" as const })),
     };
     const name = nameOf(board);
     return { entries: req.query.after && entries[0]?.id === req.query.after ? null : entries, working: running, now, board: req.query.have === name ? null : { name, ...board } };
   });
 
   // Who works with MarginLoop. The check wakes the other agents, so it's separate from the quick answer.
-  const agents = async () => ({
+  const agents = async ({ disputes, explanations }: Shop) => ({
     helpers: roster.helpers(
       demo.workflow.drafterInfo.kind === "gemini" ? demo.workflow.drafterInfo.model : null,
       deps.mapper && !(deps.mapper instanceof NameMapper) ? "Gemini" : null,
     ),
     agents: [roster.triageAgent(await disputes.current()), roster.drilldown(await explanations.latest())],
   });
-  app.get("/api/agents", agents);
-  app.post("/api/agents/check", async () => {
+  app.get("/api/agents", async (req) => agents(shopOf(req) ?? demo));
+  app.post("/api/agents/check", async (req) => {
     await roster.check();
-    return agents();
+    return agents(shopOf(req) ?? demo);
   });
 
   // The same calculations for other agents, over MCP.

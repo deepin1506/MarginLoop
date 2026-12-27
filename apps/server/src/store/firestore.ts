@@ -1,3 +1,4 @@
+import type { Firestore } from "@google-cloud/firestore";
 import type { ActivityEntry } from "../activity";
 import type { Dispute } from "../agents/disputes";
 import type { Explanation } from "../agents/explanations";
@@ -9,10 +10,14 @@ import type { Proposal, Store, Ticket } from "./types";
 
 const ALREADY_EXISTS = 6;
 
-export async function createFirestoreStore(opts: { projectId?: string; databaseId?: string; prefix?: string }): Promise<Store> {
+/** One connection, and a separate set of collections for each prefix. */
+export async function openFirestore(opts: { projectId?: string; databaseId?: string }): Promise<(prefix: string) => Store> {
   const { Firestore } = await import("@google-cloud/firestore");
   const db = new Firestore({ projectId: opts.projectId, databaseId: opts.databaseId, ignoreUndefinedProperties: true });
-  const prefix = opts.prefix ?? "marginloop";
+  return (prefix) => storeIn(db, prefix, opts);
+}
+
+function storeIn(db: Firestore, prefix: string, opts: { projectId?: string; databaseId?: string }): Store {
   const proposals = db.collection(`${prefix}_proposals`);
   const tickets = db.collection(`${prefix}_tickets`);
   const disputes = db.collection(`${prefix}_disputes`);
