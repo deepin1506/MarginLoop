@@ -87,9 +87,10 @@ describe("what the server says, in Hindi", () => {
   });
 
   it("translates what happened", async () => {
-    const { entries } = await get("/api/activity");
+    const { entries, board } = await get("/api/activity");
     expect(entries.length).toBeGreaterThanOrEqual(3);
     expectHindi(entries, 3, /\.(id|at|who|tone|page)$/);
+    expectHindi(board, 7, /\.(id|at|who)$/);
   });
 
   it("translates the questions, the helpers and the errors", async () => {
@@ -156,6 +157,14 @@ it.each([
   "Gemini gave advice in the chat, and MarginLoop put in your numbers.",
   "The Gemini usage limit was reached. The columns below were matched by name instead, so check them closely.",
 ])("knows a message the sample shop never shows: %s", (text) => expectHindi(text, 1));
+
+it("translates every step the Activity cards can show", () => {
+  const source = readFileSync(join(import.meta.dirname, "../../server/src/jobs.ts"), "utf8");
+  // Its sentences start with a capital letter and hold a space. The rest are names in the code.
+  const texts = [...source.matchAll(/(["`])([A-Z][^"`\n]* [^"`\n]*)\1/g)].map((m) => m[2]!.replaceAll("${money}", "₹84.00").replaceAll("${d.ticket?.number}", "INC0010001").replace(/\$\{\w+\}/g, "3"));
+  expect(texts.length).toBeGreaterThan(30);
+  expect([...new Set(texts)].filter((x) => !isTranslated(x))).toEqual([]);
+});
 
 describe("putting the words together", () => {
   it("copies values over, and names months in Hindi", () => {

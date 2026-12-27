@@ -132,16 +132,16 @@ describe("what happened, when, and who did it", () => {
     let write!: () => void;
     const held = new Promise<void>((r) => (write = r));
     const { app, post } = await setup({ drafter: asGemini(async (evidence) => (await held, asGemini().draft(evidence))) });
-    const look = async (after = "") => (await app.inject({ url: `/api/activity?after=${after}` })).json();
-    expect(await look()).toEqual({ entries: [], working: [] });
+    const look = async (after = "", have = "") => (await app.inject({ url: `/api/activity?after=${after}&have=${have}` })).json();
+    expect(await look()).toEqual({ entries: [], working: [], now: expect.any(String), board: { name: expect.any(String), jobs: [], team: expect.any(Array) } });
     const { draftId } = await post("/api/drafts");
     expect((await look()).working).toMatchObject([{ who: "gemini", text: "Gemini is writing the plan.", page: "plan" }]);
     write();
     await app.inject({ url: `/api/drafts/${draftId}?waitMs=5000` });
-    const { entries, working } = await look();
+    const { entries, working, board } = await look();
     expect(working).toEqual([]);
     expect(entries.length).toBeGreaterThan(0);
-    expect(await look(entries[0].id)).toEqual({ entries: null, working: [] });
+    expect(await look(entries[0].id, board.name)).toEqual({ entries: null, working: [], now: expect.any(String), board: null });
     expect((await look("an-old-one")).entries).toEqual(entries);
   });
 

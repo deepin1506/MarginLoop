@@ -14,6 +14,7 @@ import { DraftJobs, MAX_WAIT_MS } from "./draft-jobs";
 import type { Drafter, TicketDraft } from "./drafter/types";
 import type { Engine } from "./engine";
 import { HEAR_ROUTE, registerHelper, type HelperDeps } from "./helper/routes";
+import { complaintJob, inOrder, nameOf, planJob, questionJob } from "./jobs";
 import { registerMcp, type McpHttpOptions } from "./mcp/http";
 import type { Proposal, Store, Ticket } from "./store/types";
 import { isTranslationLang, Translations, type TranslateSentences } from "./translate";
@@ -304,10 +305,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       ...explanations.working().map((x) => ({ id: x.explanationId, who: "drilldown" as const, text: "Drilldown is looking into your numbers.", elapsedMs: since(x.startedAt), page: "analyze" as const, steps: x.steps.map((s) => s.text) })),
     ];
   };
-  app.get<{ Querystring: { after?: string } }>("/api/activity", { logLevel: "warn" }, async (req) => {
+  app.get<{ Querystring: { after?: string; have?: string } }>("/api/activity", { logLevel: "warn" }, async (req) => {
     const d = dataset(req);
     const entries = await d.activity.list();
-    return { entries: req.query.after && entries[0]?.id === req.query.after ? null : entries, working: working(d) };
+    const running = working(d);
+    const mine = d.id === demo.id;
+    const now = (deps.now?.() ?? new Date()).toISOString();
+    const plan = planJob(entries, running, now, mine);
+    const [complaint, asked] = mine ? await Promise.all([disputes.latest(), explanations.asked()]) : [null, []];
+    const board = {
+      jobs: inOrder([...(plan ? [plan] : []), ...(complaint ? [complaintJob(complaint)] : []), ...asked.map((x) => questionJob(x.question, x.explanation))]),
+      team: mine ? roster.team() : [],
+    };
+    const name = nameOf(board);
+    return { entries: req.query.after && entries[0]?.id === req.query.after ? null : entries, working: running, now, board: req.query.have === name ? null : { name, ...board } };
   });
 
   // Who works with MarginLoop. The check wakes the other agents, so it's separate from the quick answer.

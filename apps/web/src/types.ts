@@ -154,6 +154,32 @@ export interface ActivityEntry {
 }
 
 /** Something a helper is doing right now. */
+export interface JobStep {
+  who: ActivityEntry["who"];
+  text: string;
+  state: "done" | "now" | "next" | "problem";
+  at?: string;
+  note?: string;
+}
+/** One card on the Activity screen (server: jobs.ts). */
+export interface Job {
+  id: string;
+  kind: "question" | "complaint" | "plan";
+  title: string;
+  state: "running" | "waiting" | "done" | "stopped" | "problem";
+  startedAt: string;
+  updatedAt: string;
+  steps: JobStep[];
+  result?: string;
+  answer?: { of: string; text: string };
+  page: "analyze" | "plan" | "verify";
+  link?: { agent: "TriageAgent" | "Drilldown"; url: string };
+}
+export interface Board {
+  name: string;
+  jobs: Job[];
+  team: { id: "triageagent" | "drilldown"; state: "awake" | "resting" | "saved" | "off"; url?: string }[];
+}
 export interface Working {
   id: string;
   who: ActivityEntry["who"];

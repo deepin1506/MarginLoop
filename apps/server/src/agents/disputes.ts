@@ -10,7 +10,7 @@ import { MAX_WAIT_MS } from "../draft-jobs";
 import type { Engine } from "../engine";
 import { HttpError } from "../http-error";
 import type { Store } from "../store/types";
-import { AgentError, type A2AAgent, type AgentReply } from "./a2a-client";
+import { AgentError, type A2AAgent, type AgentReply, stepsTold } from "./a2a-client";
 import { checkFiled, checkProposal, disputeRequest, type DisputeProposal, type DisputeRequest, type FiledTicket } from "./dispute";
 
 export type DisputeState =
@@ -41,7 +41,12 @@ export interface Dispute {
   untold?: boolean;
   /** What happened, oldest first. Earlier tries stay in it. */
   history?: DisputeEvent[];
+  /** What TriageAgent says it's doing, as it happens. */
+  progress?: { at: string; step: DisputeStep }[];
 }
+
+export const DISPUTE_STEPS = ["searching", "writing", "building", "filing"] as const;
+export type DisputeStep = (typeof DISPUTE_STEPS)[number];
 
 export interface DisputeEvent {
   at: string;
@@ -83,6 +88,8 @@ export interface DisputeOptions {
 export class Disputes {
   private job?: Promise<void>;
   private telling = false;
+  /** The newest version, so the Activity screen doesn't read the store every few seconds. There is only ever one server. */
+  private known?: Promise<Dispute | null>;
   /** What the running job is about. */
   private doing?: Dispute;
   private readonly now: () => Date;
@@ -110,6 +117,17 @@ export class Disputes {
 
   current(): Promise<Dispute | null> {
     return this.store.getDispute(this.id);
+  }
+
+  /** As `current`, but read from the store only once. */
+  async latest(): Promise<Dispute | null> {
+    this.known ??= this.current().catch((err: unknown) => {
+      this.known = undefined;
+      throw err;
+    });
+    const d = await this.known;
+    if (d && BUSY.includes(d.state)) this.resume(); // stopped halfway, by a restart
+    return d;
   }
 
   /** What TriageAgent is doing right now, without a look in the store. */
@@ -230,6 +248,7 @@ export class Disputes {
         // Read again now that the slot is ours. What the caller read may be older than the last job's result.
         const d = await this.current();
         this.doing = d ?? undefined;
+        this.known = Promise.resolve(d);
         if (d && BUSY.includes(d.state)) await this.attempt(d, (x) => this.pickUp(x));
       })(),
     );
@@ -248,10 +267,10 @@ export class Disputes {
       if (d.state === "asking" && err instanceof AgentError && err.kind === "lost") return this.prepare(d);
       throw err;
     }
-    if (d.state === "asking") return this.propose(d, await this.follow(reply));
+    if (d.state === "asking") return this.propose(d, await this.follow(d, reply));
     // Still waiting for an answer: ours may never have arrived. The same approval twice files one ticket.
     if (reply.state === "input" && this.matches(d, reply)) return this.approve(d);
-    return this.finish(d, await this.follow(reply, true));
+    return this.finish(d, await this.follow(d, reply, true));
   }
 
   private async prepare(d: Dispute, before?: Dispute | null) {
@@ -259,8 +278,9 @@ export class Disputes {
     if (before?.untold) await this.agent!.send(this.decision(before, false), before.task).catch(() => {});
     const first = await this.agent!.send(d.request);
     d.task = { taskId: first.taskId, contextId: first.contextId };
+    d.progress = undefined;
     await this.save(d);
-    await this.propose(d, await this.follow(first));
+    await this.propose(d, await this.follow(d, first));
   }
 
   private async propose(d: Dispute, reply: AgentReply) {
@@ -302,7 +322,7 @@ export class Disputes {
   private async approve(d: Dispute) {
     d.sent = true;
     await this.save(d);
-    await this.finish(d, await this.follow(await this.agent!.send(this.decision(d, true), d.task), true));
+    await this.finish(d, await this.follow(d, await this.agent!.send(this.decision(d, true), d.task), true));
   }
 
   private async finish(d: Dispute, reply: AgentReply) {
@@ -315,13 +335,25 @@ export class Disputes {
   }
 
   /** `decided`: still waiting for input means it hasn't read our answer yet. */
-  private follow(reply: AgentReply, decided = false): Promise<AgentReply> {
-    return this.agent!.follow(reply, { pollMs: this.pollMs, giveUpMs: this.giveUpMs, still: (r) => r.state === "working" || (decided && r.state === "input") });
+  private follow(d: Dispute, reply: AgentReply, decided = false): Promise<AgentReply> {
+    return this.agent!.follow(reply, { pollMs: this.pollMs, giveUpMs: this.giveUpMs, still: (r) => r.state === "working" || (decided && r.state === "input"), onReply: (r) => this.heard(d, r) });
+  }
+
+  /** Only the steps we know. They're saved with the next change of state. */
+  private heard(d: Dispute, reply: AgentReply) {
+    const told = stepsTold(reply.data, DISPUTE_STEPS, d.createdAt, this.now().toISOString());
+    if (told?.length) d.progress = told;
+    if (told?.length || reply.state !== "working") return;
+    const step = reply.data.map((x) => (x as { step?: unknown } | null)?.step).find((s): s is DisputeStep => DISPUTE_STEPS.includes(s as DisputeStep));
+    const link = this.agent!.ownLink(reply.data.map((x) => (x as { view_url?: unknown } | null)?.view_url).find((u) => typeof u === "string"));
+    d.link ??= link;
+    if (step && d.progress?.at(-1)?.step !== step) d.progress = [...(d.progress ?? []), { at: this.now().toISOString(), step }].slice(-MAX_HISTORY);
   }
 
   private async save(d: Dispute) {
     d.updatedAt = this.now().toISOString();
     this.doing = d;
+    this.known = Promise.resolve(d);
     const text = EVENT[d.state](d);
     const last = d.history?.at(-1);
     const isNew = last?.state !== d.state || last.text !== text;
