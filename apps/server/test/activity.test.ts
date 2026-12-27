@@ -127,4 +127,33 @@ describe("what happened, when, and who did it", () => {
     expect(list[0]!.text).toBe(`Number ${MAX_ENTRIES + 4}`);
     expect(await store.listActivity(MAX_ENTRIES + 50)).toHaveLength(MAX_ENTRIES);
   });
+
+  it("shows what's running until it's over, and sends old lines only once", async () => {
+    let write!: () => void;
+    const held = new Promise<void>((r) => (write = r));
+    const { app, post } = await setup({ drafter: asGemini(async (evidence) => (await held, asGemini().draft(evidence))) });
+    const look = async (after = "") => (await app.inject({ url: `/api/activity?after=${after}` })).json();
+    expect(await look()).toEqual({ entries: [], working: [] });
+    const { draftId } = await post("/api/drafts");
+    expect((await look()).working).toMatchObject([{ who: "gemini", text: "Gemini is writing the plan.", page: "plan" }]);
+    write();
+    await app.inject({ url: `/api/drafts/${draftId}?waitMs=5000` });
+    const { entries, working } = await look();
+    expect(working).toEqual([]);
+    expect(entries.length).toBeGreaterThan(0);
+    expect(await look(entries[0].id)).toEqual({ entries: null, working: [] });
+    expect((await look("an-old-one")).entries).toEqual(entries);
+  });
+
+  it("stops showing a job that failed", async () => {
+    const { app, post } = await setup({ drafter: asGemini(() => Promise.reject(new LlmError("busy", "Gemini is busy."))) });
+    await post("/api/proposals");
+    expect((await app.inject({ url: "/api/activity" })).json().working).toEqual([]);
+  });
+
+  it("notes that the seller asked by voice, without the words", async () => {
+    const { app, texts } = await setup({ helper: { transcribe: async () => "my secret question" } });
+    await app.inject({ method: "POST", url: "/api/helper/hear?lang=en", headers: { "content-type": "audio/wav" }, payload: Buffer.from(toWav(new Float32Array(16_000).fill(0.1))) });
+    expect(await texts()).toEqual(["You asked the helper something by voice."]);
+  });
 });

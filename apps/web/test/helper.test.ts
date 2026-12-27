@@ -273,6 +273,7 @@ describe("reading aloud", () => {
     expect(parts.length).toBeGreaterThan(2);
     expect(Math.max(...parts.map((p) => p.length))).toBeLessThanOrEqual(MAX_SAY);
     expect(parts.join("\n").split("\n").join(" ")).toBe(long);
+    expect(parts[0]).toBe("This is sentence number 0 of the plan."); // alone, so it's heard soon
   });
   it("says who gets the words when the natural voice is on", () => {
     expect(replyTo("privacy", shop).lines.join(" ")).not.toContain("Microsoft");

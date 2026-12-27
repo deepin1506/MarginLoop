@@ -153,6 +153,16 @@ export interface ActivityEntry {
   page?: "analyze" | "plan" | "verify" | "agents";
 }
 
+/** Something a helper is doing right now. */
+export interface Working {
+  id: string;
+  who: ActivityEntry["who"];
+  text: string;
+  elapsedMs: number;
+  page?: ActivityEntry["page"];
+  steps?: string[];
+}
+
 export interface LastJob {
   at: string;
   text: string;

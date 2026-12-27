@@ -166,54 +166,94 @@ function hearLive(track: MediaStreamTrack | undefined, local: boolean, onWords: 
   }
 }
 
-export async function record(onLoudness: (x: number) => void, onWords: (text: string) => void = () => {}, local = false): Promise<Recording> {
-  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-    throw new VoiceError("This browser can't use the microphone here. Type your question instead.");
-  }
+/** A microphone that stays open for a whole conversation, because Safari may ask for permission again each time one is opened. */
+export interface Microphone {
+  /** False once it was unplugged, taken by a phone call or closed. */
+  alive: () => boolean;
+  /** Listens once. In between, the microphone hears nothing. */
+  record: (onLoudness: (x: number) => void, onWords?: (text: string) => void, local?: boolean) => Recording;
+  /** The browser's "recording" mark goes away at once. */
+  close: () => void;
+}
+
+const NO_MIC = "This browser can't use the microphone here. Type your question instead.";
+
+/** Call this in a tap. */
+export async function openMicrophone(): Promise<Microphone> {
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") throw new VoiceError(NO_MIC);
+  const sounds = new AudioContext(); // made before the first wait, while Safari still sees the tap
+  void sounds.resume();
+  const fail = (why: string) => {
+    void sounds.close();
+    return new VoiceError(why);
+  };
   let mic: MediaStream;
   try {
     mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   } catch (e) {
     const name = (e as Error)?.name;
-    if (name === "NotAllowedError" || name === "SecurityError") throw new VoiceError("The microphone is blocked. Allow it for this page in your browser's settings, or type your question.");
-    if (name === "NotFoundError") throw new VoiceError("No microphone was found. Type your question instead.");
-    throw new VoiceError("The microphone didn't start. Another app may be using it. Try again, or type your question.");
+    if (name === "NotAllowedError" || name === "SecurityError") throw fail("The microphone is blocked. Allow it for this page in your browser's settings, or type your question.");
+    if (name === "NotFoundError") throw fail("No microphone was found. Type your question instead.");
+    throw fail("The microphone didn't start. Another app may be using it. Try again, or type your question.");
   }
-
-  const sounds = new AudioContext();
-  const release = () => {
-    mic.getTracks().forEach((track) => track.stop()); // the browser's "recording" mark goes away at once
+  const track = mic.getAudioTracks()[0];
+  let closed = false;
+  let now: Recording | null = null;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    now?.cancel();
+    mic.getTracks().forEach((x) => x.stop());
+    // A recording that just ended may still be decoding.
+    void Promise.resolve(now?.sound).catch(() => {}).then(() => sounds.close());
   };
+  let meter: AnalyserNode;
   try {
-    void sounds.resume();
-    const meter = sounds.createAnalyser();
+    meter = sounds.createAnalyser();
     meter.fftSize = 2048;
     sounds.createMediaStreamSource(mic).connect(meter);
-    const recorder = new MediaRecorder(mic);
-    const pieces: Blob[] = [];
-    recorder.ondataavailable = (e) => void pieces.push(e.data);
-    const listener = new Listener();
-    let thrownAway = false;
-    let early = false;
-    const stopRecorder = () => recorder.state !== "inactive" && recorder.stop();
-    const started = Date.now();
-    const moment = new Float32Array(meter.fftSize);
-    const timer = setInterval(() => {
-      meter.getFloatTimeDomainData(moment);
-      const loudness = Math.sqrt(moment.reduce((sum, x) => sum + x * x, 0) / moment.length);
-      onLoudness(loudness);
-      if (listener.hear(loudness, Date.now() - started)) stopRecorder();
-    }, 100);
-    mic.getAudioTracks()[0]?.addEventListener("ended", stopRecorder); // unplugged, or a phone call came in
+  } catch {
+    close();
+    throw new VoiceError(NO_MIC);
+  }
 
-    let stopWords = async () => "";
-    let toldWords: (text: string) => void;
-    const words = new Promise<string>((resolve) => (toldWords = resolve));
-    const sound = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
-      .then(async () => {
+  return {
+    alive: () => !closed && track?.readyState === "live",
+    close,
+    record: (onLoudness, onWords = () => {}, local = false) => {
+      if (closed || !track) throw new VoiceError(NO_MIC);
+      void sounds.resume(); // Safari pauses it after a phone call
+      track.enabled = true;
+      let recorder: MediaRecorder;
+      try {
+        recorder = new MediaRecorder(mic);
+      } catch {
+        throw new VoiceError(NO_MIC);
+      }
+      const pieces: Blob[] = [];
+      recorder.ondataavailable = (e) => void pieces.push(e.data);
+      const listener = new Listener();
+      let thrownAway = false;
+      let early = false;
+      const stopRecorder = () => void (recorder.state !== "inactive" && recorder.stop());
+      const started = Date.now();
+      const moment = new Float32Array(meter.fftSize);
+      const timer = setInterval(() => {
+        meter.getFloatTimeDomainData(moment);
+        const loudness = Math.sqrt(moment.reduce((sum, x) => sum + x * x, 0) / moment.length);
+        onLoudness(loudness);
+        if (listener.hear(loudness, Date.now() - started)) stopRecorder();
+      }, 100);
+      track.addEventListener("ended", stopRecorder); // unplugged, or a phone call came in
+
+      let stopWords = async () => "";
+      let toldWords: (text: string) => void;
+      const words = new Promise<string>((resolve) => (toldWords = resolve));
+      const sound = new Promise<void>((resolve) => (recorder.onstop = () => resolve())).then(async () => {
         clearInterval(timer);
+        track.removeEventListener("ended", stopRecorder);
         void stopWords().then(toldWords!);
-        release();
+        track.enabled = false;
         if (thrownAway || (!listener.heard && !early)) return null;
         const all = await new Blob(pieces, { type: recorder.mimeType }).arrayBuffer();
         if (!all.byteLength) return null;
@@ -222,27 +262,29 @@ export async function record(onLoudness: (x: number) => void, onWords: (text: st
         });
         const whole = resample(decoded.getChannelData(0), decoded.sampleRate).subarray(0, MAX_SECONDS * RATE);
         return loudest(whole) < 0.01 ? null : toWav(whole);
-      })
-      .finally(() => void sounds.close());
-    recorder.start();
-    stopWords = hearLive(mic.getAudioTracks()[0], local, onWords);
-    return {
-      finish: () => {
-        early = true; // a soft voice may not have reached the meter's limit
-        stopRecorder();
-      },
-      cancel: () => {
-        thrownAway = true;
-        stopRecorder();
-      },
-      sound,
-      words,
-    };
-  } catch {
-    release();
-    void sounds.close();
-    throw new VoiceError("This browser can't use the microphone here. Type your question instead.");
-  }
+      });
+      try {
+        recorder.start();
+      } catch {
+        clearInterval(timer);
+        throw new VoiceError(NO_MIC);
+      }
+      stopWords = hearLive(track, local, onWords);
+      now = {
+        finish: () => {
+          early = true; // a soft voice may not have reached the meter's limit
+          stopRecorder();
+        },
+        cancel: () => {
+          thrownAway = true;
+          stopRecorder();
+        },
+        sound,
+        words,
+      };
+      return now;
+    },
+  };
 }
 
 const loudest = (sound: Float32Array) => sound.reduce((max, x) => Math.max(max, Math.abs(x)), 0);
@@ -265,11 +307,15 @@ export const piecesToSay = (text: string): string[] => text.split(/(?<=[.?!।])
 
 const canSpeak = () => typeof speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance !== "undefined";
 let speaking: string | null = null;
+/** The sound has begun. Before that, the natural voice is still on its way. */
+let sounding = false;
 let turn = 0;
 let holding: SpeechSynthesisUtterance[] = []; // Chrome forgets the end of one that nothing holds on to
 const listeners = new Set<() => void>();
-const now = (id: string | null) => {
+const now = (id: string | null, heard = false) => {
+  if (speaking === id && sounding === heard) return;
   speaking = id;
+  sounding = heard;
   for (const l of listeners) l();
 };
 
@@ -288,22 +334,23 @@ let natural = false;
 export const setNaturalVoice = (on: boolean) => void (natural = on);
 
 let player: HTMLAudioElement | null = null;
-const SILENCE = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQQAAAAAAAAA";
+/** A twentieth of a second of nothing. Safari refuses a file with no sound in it at all. */
+const silence = () => URL.createObjectURL(new Blob([toWav(new Float32Array(RATE / 20))], { type: "audio/wav" }));
 
 /** Phones only let a page make sound later if it has already done so during a tap. Call this in the tap. */
 export function allowSpeaking() {
   if (canSpeak()) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
   if (!natural || player) return;
-  player = new Audio(SILENCE);
+  player = new Audio(silence());
   player.play().catch(() => {}); // reading aloud then falls back to the device's own voice
 }
 
-/** Short enough that the first words come soon, long enough to sound like one person talking. */
-export function partsToSay(text: string, most = 300): string[] {
+/** The natural voice takes about a second for each 40 letters. So the first sentence goes alone, and the rest is made while it's heard. */
+export function partsToSay(text: string, most = 160): string[] {
   const parts: string[] = [];
   for (const piece of piecesToSay(text)) {
     const last = parts.at(-1);
-    if (last !== undefined && last.length + piece.length < most) parts[parts.length - 1] = `${last}\n${piece}`;
+    if (last !== undefined && parts.length > 1 && last.length + piece.length < most) parts[parts.length - 1] = `${last}\n${piece}`;
     else parts.push(piece);
   }
   return parts;
@@ -321,39 +368,62 @@ async function soundOf(text: string, lang: string): Promise<string> {
   }
 }
 
-/** Plays to the end. False when something else stopped it, such as a phone call. */
-function play(url: string): Promise<boolean> {
+const STUCK_MS = 8000;
+
+/** Plays to the end. False when the page itself stopped it. Fails when it can't play or got stuck. */
+function play(url: string, mine: number): Promise<boolean> {
   const p = player!;
-  return new Promise((resolve, reject) => {
+  let watch: ReturnType<typeof setInterval> | undefined;
+  return new Promise<boolean>((resolve, reject) => {
+    let at = -1;
+    let since = Date.now();
+    let resumed = false;
+    // Safari pauses a sound for reasons of its own, and doesn't always say when one is over. So this looks for itself.
+    watch = setInterval(() => {
+      if (mine !== turn) return resolve(false);
+      if (p.ended) return resolve(true);
+      if (p.currentTime !== at) [at, since] = [p.currentTime, Date.now()];
+      else if (p.paused && at > 0) {
+        if (resumed) return resolve(false); // twice is someone's own pause key
+        resumed = true;
+        p.play().catch(reject);
+      } else if (Date.now() - since > STUCK_MS) reject(new Error("stuck"));
+    }, 250);
     p.onended = () => resolve(true);
-    p.onpause = () => !p.ended && resolve(false);
+    p.onplaying = () => mine === turn && now(speaking, true);
     p.onerror = () => reject(new Error("can't play"));
     p.src = url;
-    p.play().catch(reject);
-  });
+    p.play().catch((e: Error) => mine === turn && reject(e));
+  }).finally(() => clearInterval(watch));
 }
 
-/** Reads with the natural voice. Gives back whatever it couldn't read, so the device's own voice can go on from there. Null when it was cut off. */
+/** Reads with the natural voice. Gives back whatever it couldn't read, so the device's own voice can go on from there. Null when it was stopped. */
 async function sayNaturally(text: string, mine: number): Promise<string | null> {
   const lang = currentLang();
   const parts = partsToSay(text);
-  const next = (i: number) => (i < parts.length ? soundOf(parts[i]!, lang) : null);
-  let coming = next(0);
-  for (let i = 0; i < parts.length; i++) {
-    let url: string | null = null;
-    try {
-      url = await coming!;
-      if (mine !== turn) return null;
-      coming = next(i + 1);
-      coming?.catch(() => {}); // it's looked at when its turn comes
-      if (!(await play(url))) return null;
-    } catch {
-      return mine === turn ? parts.slice(i).join("\n") : null;
-    } finally {
-      if (url) URL.revokeObjectURL(url);
+  const made = new Map<number, Promise<string>>();
+  const make = (i: number) => {
+    if (i >= parts.length || made.has(i)) return;
+    const sound = soundOf(parts[i]!, lang);
+    sound.catch(() => {}); // it's looked at when its turn comes
+    made.set(i, sound);
+  };
+  const forget = () => made.forEach((sound) => void sound.then(URL.revokeObjectURL, () => {}));
+  try {
+    for (let i = 0; i < parts.length; i++) {
+      make(i);
+      make(i + 1);
+      try {
+        const url = await made.get(i)!;
+        if (mine !== turn || !(await play(url, mine))) return null;
+      } catch {
+        return mine === turn ? parts.slice(i).join("\n") : null;
+      }
     }
+    return "";
+  } finally {
+    forget();
   }
-  return "";
 }
 
 function hush() {
@@ -364,7 +434,7 @@ function hush() {
 /** Told once: true when everything was read, false when it was stopped. */
 let finished: ((all: boolean) => void) | null = null;
 
-/** Reads a text aloud in the seller's language. Whatever was being read before stops. Resolves to true once all of it was read. */
+/** Reads a text aloud in the seller's language. Whatever was being read before stops. Resolves to true once it's over, and to false when it was stopped. */
 export async function speak(id: string, text: string): Promise<boolean> {
   const mine = ++turn;
   finished?.(false);
@@ -403,10 +473,18 @@ export async function speak(id: string, text: string): Promise<boolean> {
       resolve(end(all));
     };
     holding.at(-1)!.onend = () => done(true);
+    holding[0]!.onstart = () => mine === turn && now(speaking, true);
     for (const u of holding) {
-      u.onerror = () => done(false);
+      u.onerror = () => done(true); // the answer is on the screen, so a conversation goes on
       speechSynthesis.speak(u);
     }
+    // Some browsers never say that they're done.
+    let quiet = 0;
+    const watch = setInterval(() => {
+      if (mine !== turn || finished !== resolve) return clearInterval(watch);
+      quiet = speechSynthesis.speaking || speechSynthesis.pending ? 0 : quiet + 1;
+      if (quiet > 3) done(true);
+    }, 500);
   });
 }
 
@@ -442,5 +520,8 @@ export async function chime(): Promise<void> {
 
 /** Which text is being read aloud now. */
 export const useSpeaking = () => useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => speaking);
+
+/** True while an answer can be heard, not just while it's on its way. */
+export const useSounding = () => useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => sounding);
 
 export const messageOfVoice = (e: unknown) => (e instanceof VoiceError ? e.message : "This browser can't read aloud.");

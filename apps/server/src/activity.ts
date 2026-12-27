@@ -19,6 +19,18 @@ export interface ActivityEntry {
   page?: "analyze" | "plan" | "verify" | "agents";
 }
 
+/** Something a helper is doing right now. It's kept only in memory, and becomes an entry once it's over. */
+export interface Working {
+  id: string;
+  who: Who;
+  text: string;
+  elapsedMs: number;
+  page?: ActivityEntry["page"];
+  /** What it has done so far, when it says so. */
+  steps?: string[];
+}
+export type NewWork = Pick<Working, "who" | "text" | "page">;
+
 export type NewEntry = Pick<ActivityEntry, "who" | "tone" | "text" | "page">;
 
 /** As many as are kept, and as many as one answer holds. */
@@ -33,6 +45,7 @@ export class Activity {
   /** Newest last. Read from the store once: there is only ever one server (see the README). */
   private entries?: Promise<ActivityEntry[]>;
   private readonly lastProblem = new Map<string, number>();
+  private readonly running = new Map<string, NewWork & { startedAt: number }>();
 
   constructor(
     private readonly store: Pick<Store, "putActivity" | "listActivity">,
@@ -70,6 +83,17 @@ export class Activity {
     } catch (err) {
       this.onError(err);
     }
+  }
+
+  /** Shows as running until the function this returns is called. */
+  begin(work: NewWork): () => void {
+    const id = randomBytes(4).toString("hex");
+    this.running.set(id, { ...work, startedAt: this.now().getTime() });
+    return () => void this.running.delete(id);
+  }
+
+  working(): Working[] {
+    return [...this.running].map(([id, { startedAt, ...work }]) => ({ ...work, id, elapsedMs: Math.max(0, this.now().getTime() - startedAt) }));
   }
 
   /** Newest first. */

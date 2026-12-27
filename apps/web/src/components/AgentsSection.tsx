@@ -6,7 +6,9 @@ import { api, messageOf } from "../api";
 import type { AgentsInfo, LastJob } from "../types";
 import { dateTime } from "../format";
 import { stop, currentLang, t, tr } from "../i18n";
+import { useLive } from "../live";
 import { SavedMark } from "../saved";
+import { WorkingNowCard } from "./ActivitySection";
 import { BusyButton, RowBones, Spinner } from "./loading";
 import { PageHead } from "./ui";
 
@@ -56,6 +58,12 @@ export function AgentsSection({ active }: { active: boolean }) {
   useEffect(() => {
     if (active) void refresh();
   }, [active, refresh]);
+  // When a helper starts or finishes something, "Last job" follows. This doesn't wake the agents.
+  const { entries, working } = useLive();
+  const news = `${entries?.[0]?.id} ${working.map((w) => w.id)}`;
+  useEffect(() => {
+    if (active && info && !running.current) api.get<AgentsInfo>("/api/agents").then(setInfo, () => {});
+  }, [news]);
 
   return (
     <>
@@ -64,6 +72,7 @@ export function AgentsSection({ active }: { active: boolean }) {
       </PageHead>
       {error && <p className="badge bad" role="alert">{tr(error)} <button className="link" onClick={() => void refresh()}>{t("Try again")}</button></p>}
 
+      <WorkingNowCard />
       <section className="card">
         <div className="card-head">
           <h2>{t("Helpers from outside")}</h2>

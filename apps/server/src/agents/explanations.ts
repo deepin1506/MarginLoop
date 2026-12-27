@@ -93,6 +93,11 @@ export class Explanations {
     return all.sort((a, b) => b.explanation.updatedAt.localeCompare(a.explanation.updatedAt))[0] ?? null;
   }
 
+  /** What Drilldown is doing right now, without a look in the store. */
+  working(): Explanation[] {
+    return [...this.jobs.keys()].flatMap((id) => this.known.get(id) ?? []).filter((x) => x.state === "asking");
+  }
+
   private explanationId(id: QuestionId): string {
     return `EX-${id}-${this.requests.get(id)!.request.request_id.slice(4)}`;
   }

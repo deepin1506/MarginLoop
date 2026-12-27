@@ -304,4 +304,17 @@ describe("asking Drilldown", () => {
     expect(() => loadConfig({ DRILLDOWN_KEY: KEY })).toThrow("DRILLDOWN_URL");
     expect(loadConfig({ DRILLDOWN_URL: URL_, DRILLDOWN_KEY: KEY }).drilldown).toEqual({ url: URL_, key: KEY });
   });
+
+  it("shows on every screen what Drilldown is doing, step by step", async () => {
+    const standIn = new StandIn();
+    standIn.slow = true;
+    const { app, ask, finished } = await setup(standIn);
+    const working = async () => (await app.inject({ url: "/api/activity" })).json().working;
+    await ask("profit");
+    await expect.poll(async () => (await working())[0]?.steps).toContain("Drilldown is comparing the splits.");
+    expect(await working()).toMatchObject([{ who: "drilldown", text: "Drilldown is looking into your numbers.", page: "analyze" }]);
+    standIn.finish("task-1");
+    await finished();
+    await expect.poll(working).toEqual([]);
+  });
 });

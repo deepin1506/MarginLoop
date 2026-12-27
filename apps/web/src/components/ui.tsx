@@ -174,7 +174,7 @@ export function Brand() {
         <path d="M18.6 7.6A8 8 0 1 0 20 12" className="loop" />
         <path d="M19.6 2.8v5.4h-5.4" className="tip" />
       </svg>
-      MarginLoop
+      <b>MarginLoop</b>
     </span>
   );
 }

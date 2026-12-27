@@ -83,6 +83,8 @@ export interface DisputeOptions {
 export class Disputes {
   private job?: Promise<void>;
   private telling = false;
+  /** What the running job is about. */
+  private doing?: Dispute;
   private readonly now: () => Date;
   private readonly pollMs: number;
   private readonly giveUpMs: number;
@@ -108,6 +110,11 @@ export class Disputes {
 
   current(): Promise<Dispute | null> {
     return this.store.getDispute(this.id);
+  }
+
+  /** What TriageAgent is doing right now, without a look in the store. */
+  working(): { state: DisputeState; since: string } | null {
+    return this.job && this.doing && BUSY.includes(this.doing.state) ? { state: this.doing.state, since: this.doing.updatedAt } : null;
   }
 
   async view(waitMs = 0): Promise<DisputeView> {
@@ -222,6 +229,7 @@ export class Disputes {
       (async () => {
         // Read again now that the slot is ours. What the caller read may be older than the last job's result.
         const d = await this.current();
+        this.doing = d ?? undefined;
         if (d && BUSY.includes(d.state)) await this.attempt(d, (x) => this.pickUp(x));
       })(),
     );
@@ -313,6 +321,7 @@ export class Disputes {
 
   private async save(d: Dispute) {
     d.updatedAt = this.now().toISOString();
+    this.doing = d;
     const text = EVENT[d.state](d);
     const last = d.history?.at(-1);
     const isNew = last?.state !== d.state || last.text !== text;

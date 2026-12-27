@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { COMPONENTS, DataError, DIMENSIONS, sourceOrders, type ComponentKey, type DimensionKey } from "@marginloop/core";
-import { Activity, sentence, type NewEntry } from "./activity";
+import { Activity, sentence, type NewEntry, type Working } from "./activity";
 import type { A2AAgent } from "./agents/a2a-client";
 import { Disputes, type DisputeOptions, type DisputeState } from "./agents/disputes";
 import { Explanations } from "./agents/explanations";
@@ -100,12 +100,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const translations = new Translations(deps.translate, (err) => app.log.error(err));
   const draft = async (d: Dataset, opts?: { offline?: boolean }) => {
     let p: Proposal;
+    const over = d.workflow.drafterInfo.kind === "gemini" && !opts?.offline ? d.activity.begin({ who: "gemini", text: "Gemini is writing the plan.", page: "plan" }) : undefined;
     try {
       p = await d.workflow.createProposal(opts);
     } catch (err) {
       // "There's no plan to write" is an answer, not a failure.
       if (!(err instanceof HttpError) || err.status >= 500) void d.activity.add({ who: "gemini", tone: "problem", text: `Gemini didn't write the plan. ${err instanceof HttpError ? sentence(err.message) : "Something went wrong."}`, page: "plan" });
       throw err;
+    } finally {
+      over?.();
     }
     roster.drafted(p);
     // The quick version that fills the wait for Gemini isn't news.
@@ -285,10 +288,27 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerHelper(app, (req) => dataset(req).engine, deps.helper ?? {}, {
     notHeard: (req, why) => void dataset(req).activity.add({ who: "gemini", tone: "problem", text: why }),
     advised: (req) => void dataset(req).activity.add({ who: "gemini", tone: "done", text: "Gemini gave advice in the chat, and MarginLoop put in your numbers." }),
+    heard: (req) => void dataset(req).activity.add({ who: "seller", tone: "note", text: "You asked the helper something by voice." }),
+    thinking: (req) => dataset(req).activity.begin({ who: "gemini", text: "Gemini is thinking about your question." }),
   });
 
   // 9. What happened, when, and who did it.
-  app.get("/api/activity", async (req) => ({ entries: await dataset(req).activity.list() }));
+  // The page asks every few seconds, so it names the newest line it has. Without a newer one, only what's running is sent.
+  const working = (d: Dataset): Working[] => {
+    if (d.id !== demo.id) return d.activity.working();
+    const since = (at: string) => Math.max(0, (deps.now?.() ?? new Date()).getTime() - Date.parse(at));
+    const dispute = disputes.working();
+    return [
+      ...d.activity.working(),
+      ...(dispute ? [{ id: "dispute", who: "triageagent" as const, text: dispute.state === "filing" ? "TriageAgent is filing your complaint." : "TriageAgent is writing your complaint.", elapsedMs: since(dispute.since), page: "verify" as const }] : []),
+      ...explanations.working().map((x) => ({ id: x.explanationId, who: "drilldown" as const, text: "Drilldown is looking into your numbers.", elapsedMs: since(x.startedAt), page: "analyze" as const, steps: x.steps.map((s) => s.text) })),
+    ];
+  };
+  app.get<{ Querystring: { after?: string } }>("/api/activity", { logLevel: "warn" }, async (req) => {
+    const d = dataset(req);
+    const entries = await d.activity.list();
+    return { entries: req.query.after && entries[0]?.id === req.query.after ? null : entries, working: working(d) };
+  });
 
   // Who works with MarginLoop. The check wakes the other agents, so it's separate from the quick answer.
   const agents = async () => ({

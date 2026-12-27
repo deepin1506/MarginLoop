@@ -21,6 +21,10 @@ export interface HelperDeps {
 export interface HelperEvents {
   notHeard: (req: FastifyRequest, why: string) => void;
   advised: (req: FastifyRequest) => void;
+  /** A spoken question was written down. */
+  heard: (req: FastifyRequest) => void;
+  /** Gemini starts on an unusual question. Call what this returns once it's over. */
+  thinking: (req: FastifyRequest) => () => void;
 }
 
 export const HEAR_ROUTE = "/api/helper/hear";
@@ -44,7 +48,9 @@ export function registerHelper(app: FastifyInstance, engineOf: (req: FastifyRequ
     if (!isSpeechLang(req.query.lang)) throw new HttpError(400, "MarginLoop doesn't have that language yet.");
     if (!req.headers["content-type"]?.startsWith("audio/wav") || !Buffer.isBuffer(req.body) || !isRecording(req.body)) throw new HttpError(415, "That recording can't be read. Try again, or type your question.");
     try {
-      return { text: await transcribe(req.body, req.query.lang) };
+      const text = await transcribe(req.body, req.query.lang);
+      if (text) events?.heard(req);
+      return { text };
     } catch (err) {
       app.log.error(err);
       const busy = err instanceof LlmError && err.temporary;
@@ -82,6 +88,7 @@ export function registerHelper(app: FastifyInstance, engineOf: (req: FastifyRequ
     if (typeof question !== "string" || !question.trim()) throw new HttpError(400, "Type a question first.");
     if (!findTopic) return { topic: "none" };
     const engine = engineOf(req);
+    const over = events?.thinking(req);
     try {
       const found = await findTopic({ question: question.trim().slice(0, MAX_QUESTION), lang: isSpeechLang(lang) ? lang : "en", before: askedBefore(before), facts: factsFor(engine) });
       if (found.topic === "advice") events?.advised(req);
@@ -89,6 +96,8 @@ export function registerHelper(app: FastifyInstance, engineOf: (req: FastifyRequ
     } catch (err) {
       app.log.error(err);
       return { topic: "none" }; // the seller gets the list of questions instead of an error
+    } finally {
+      over?.();
     }
   });
 }

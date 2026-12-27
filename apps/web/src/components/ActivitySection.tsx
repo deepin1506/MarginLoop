@@ -1,11 +1,11 @@
 // What happened in this shop, newest first: when, and who did it. The server writes the list as things happen.
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, messageOf } from "../api";
+import { useState } from "react";
 import { dayName, timeOfDay } from "../format";
 import { t, tr } from "../i18n";
+import { Elapsed, useLive } from "../live";
 import type { ActivityEntry } from "../types";
-import { RowBones } from "./loading";
+import { RowBones, Spinner } from "./loading";
 import { isSavedDemo } from "../saved";
 import { Icon, PageHead, type IconName, type PageId } from "./ui";
 
@@ -23,35 +23,49 @@ type Show = "all" | "seller" | "helpers" | "problem";
 const SHOW: [Show, string][] = [["all", "Everything"], ["seller", "You"], ["helpers", "Helpers"], ["problem", "Didn't work"]];
 const fits = (e: ActivityEntry, show: Show) => show === "all" || (show === "problem" ? e.tone === "problem" : show === "seller" ? e.who === "seller" : e.who !== "seller" && e.who !== "marginloop");
 
-const LOOK_AGAIN_MS = 4000;
 const FIRST = 30;
 
-export function ActivitySection({ active, isUpload }: { active: boolean; isUpload: boolean }) {
-  const [entries, setEntries] = useState<ActivityEntry[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+/** What the helpers are doing right now, with each step as it happens. */
+export function WorkingNowCard() {
+  const { working } = useLive();
+  if (!working.length) return null;
+  return (
+    <section className="card working-now" role="status">
+      <h2>{t("Working right now")}</h2>
+      <ul>
+        {working.map((w) => (
+          <li key={w.id}>
+            <span className="log-mark"><Icon name={WHO[w.who].icon} /></span>
+            <div>
+              <p className="log-who"><b>{t(WHO[w.who].name)}</b> <Elapsed since={w.startedAt} /></p>
+              <p><Spinner /> {tr(w.text)}</p>
+              {w.steps && w.steps.length > 0 && <ol className="so-far">{w.steps.map((step, i) => <li key={i}>{tr(step)}</li>)}</ol>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** For the screens where the list itself isn't open. */
+export function WorkingStrip() {
+  const { working } = useLive();
+  const w = working[0];
+  return w ? <a className="working-strip" href="#activity"><Spinner /> <span>{tr(w.text)}</span></a> : null;
+}
+
+/** The menu's line under "Activity". */
+export function ActivityNote() {
+  const { working, unseen } = useLive();
+  const w = working[0];
+  return <small>{w ? <><i className="live-dot" /> {t("{who} is working", { who: WHO[w.who].name })}</> : unseen > 0 ? <b className="unseen">{t("{n} new", { n: unseen })}</b> : t("What happened")}</small>;
+}
+
+export function ActivitySection({ isUpload }: { isUpload: boolean }) {
+  const { entries, error, fresh, retry } = useLive();
   const [show, setShow] = useState<Show>("all");
   const [most, setMost] = useState(FIRST);
-  const busy = useRef(false);
-
-  const load = useCallback(async () => {
-    if (busy.current) return;
-    busy.current = true;
-    try {
-      setEntries((await api.get<{ entries: ActivityEntry[] }>("/api/activity")).entries);
-      setError(null);
-    } catch (e) {
-      setError(messageOf(e));
-    } finally {
-      busy.current = false;
-    }
-  }, []);
-  // Something may be running right now, so the list keeps itself fresh while it's open.
-  useEffect(() => {
-    if (!active) return;
-    void load();
-    const timer = setInterval(() => !document.hidden && void load(), LOOK_AGAIN_MS);
-    return () => clearInterval(timer);
-  }, [active, load]);
 
   const fitting = (entries ?? []).filter((e) => fits(e, show));
   const days: [string, ActivityEntry[]][] = [];
@@ -66,7 +80,12 @@ export function ActivitySection({ active, isUpload }: { active: boolean; isUploa
       <PageHead title={t("What happened")}>
         {isUpload ? t("Everything done with your sheets, and by whom. It goes when you close this tab.") : isSavedDemo() ? t("Everything done in this demo, and by whom. It goes when the demo stops.") : t("Everything done in this shop, and by whom. It stays here after you close the app.")}
       </PageHead>
-      {error && <p className="badge bad" role="alert">{tr(error)} <button className="link" onClick={() => void load()}>{t("Try again")}</button></p>}
+      {error ? (
+        <p className="badge bad" role="alert">{tr(error)} <button className="link" onClick={retry}>{t("Try again")}</button></p>
+      ) : (
+        <p className="live-now"><i className="live-dot" /> <b>{t("Live")}</b> {t("New things show up here by themselves.")}</p>
+      )}
+      <WorkingNowCard />
       <div className="log-filter" role="group" aria-label={t("Show")}>
         {SHOW.map(([id, name]) => (
           <button key={id} aria-pressed={show === id} onClick={() => { setShow(id); setMost(FIRST); }}>{t(name)}</button>
@@ -84,12 +103,13 @@ export function ActivitySection({ active, isUpload }: { active: boolean; isUploa
           <h2>{day}</h2>
           <ol>
             {list.map((e) => (
-              <li key={e.id} className={e.tone}>
+              <li key={e.id} className={`${e.tone}${fresh.has(e.id) ? " fresh" : ""}`}>
                 <span className="log-mark"><Icon name={e.tone === "problem" ? "alert" : WHO[e.who].icon} /></span>
                 <div>
                   <p className="log-who">
                     <b>{t(WHO[e.who].name)}</b>
                     <time dateTime={e.at}>{timeOfDay(e.at)}</time>
+                    {fresh.has(e.id) && <span className="badge info">{t("New")}</span>}
                     {e.tone === "problem" ? <span className="badge bad">{t(TONE.problem)}</span> : <span className="sr-only">{t(TONE[e.tone])}</span>}
                   </p>
                   <p>{tr(e.text)}</p>

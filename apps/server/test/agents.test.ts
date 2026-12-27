@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { A2AAgent } from "../src/agents/a2a-client";
 import { checkFiled, checkProposal, disputeRequest } from "../src/agents/dispute";
 import type { DisputeView } from "../src/agents/disputes";
@@ -131,6 +131,19 @@ async function setup(standIn = new StandIn(), store = new MemoryStore(), connect
   };
   return { app, standIn, store, view, ask, decide, proposed };
 }
+
+it("shows on every screen that TriageAgent is at work", async () => {
+  const standIn = new StandIn();
+  standIn.slow = true;
+  const { app, ask, view } = await setup(standIn);
+  const working = async () => (await app.inject({ url: "/api/activity" })).json().working;
+  await ask();
+  await vi.waitFor(() => expect(standIn.tasks.size).toBe(1));
+  expect(await working()).toMatchObject([{ who: "triageagent", text: "TriageAgent is writing your complaint.", page: "verify" }]);
+  standIn.finish("task-1");
+  await view();
+  await vi.waitFor(async () => expect(await working()).toEqual([]));
+});
 
 describe("the dispute request", () => {
   it("holds the overcharged orders with amounts from the settlement and the rate table", () => {

@@ -12,7 +12,7 @@ import { findTopic } from "../lang/heard";
 import { answerOf } from "../result";
 import { SavedMark } from "../saved";
 import type { Lookup, Ticket, TrialVerification } from "../types";
-import { allowSpeaking, chime, deviceHearing, getDeviceHearing, messageOfVoice, record, speak, stopSpeaking, VoiceError, type Recording } from "../voice";
+import { allowSpeaking, chime, deviceHearing, getDeviceHearing, messageOfVoice, openMicrophone, speak, stopSpeaking, useSounding, useSpeaking, VoiceError, type Microphone, type Recording } from "../voice";
 import { Live } from "./ExplainCard";
 import { InMyLanguage } from "./language";
 import { Listen } from "./Listen";
@@ -46,8 +46,8 @@ const HANDS_FREE_KEY = "marginloop.handsfree";
 const MAX_ROUNDS = 15;
 /** And after this many answers in a row that weren't understood. */
 const MAX_LOST = 3;
-/** Hands-free listens this many times to silence or noise before it turns the mic off. */
-const MAX_SILENT = 2;
+/** Hands-free listens this many times to silence or noise, eight seconds each, before it turns the mic off. */
+const MAX_SILENT = 5;
 
 const isAdvice = (x: unknown): x is Advice => typeof (x as Advice)?.answer === "string" && typeof (x as Advice).values === "object" && (x as Advice).values !== null;
 
@@ -137,9 +137,9 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
 
   const [handsFree, setHandsFree] = useState(() => {
     try {
-      return localStorage.getItem(HANDS_FREE_KEY) === "on";
+      return localStorage.getItem(HANDS_FREE_KEY) !== "off";
     } catch {
-      return false;
+      return true;
     }
   });
   const wantsMore = useRef(handsFree); // an answer that's being read aloud must see a later change
@@ -152,16 +152,28 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
       /* it lasts until the chat closes */
     }
   };
-  /** Goes up by one each time the microphone should open again by itself. */
+  /** Goes up by one each time the seller's turn comes and the microphone should listen again by itself. */
   const [again, setAgain] = useState(0);
-  /** Goes up by one when hands-free ends by itself, so the seller is told. */
-  const [ended, setEnded] = useState(0);
+  /** Why hands-free ended by itself. A new object each time, so the seller is told each time. */
+  const [ended, setEnded] = useState<{ why: string | null } | null>(null);
   const rounds = useRef({ asked: 0, lost: 0 });
-  const answered = (topic: Topic) => {
-    if (!wantsMore.current || topic === "bye" || document.hidden) return;
+  /** The spoken question that's still being answered. Only its answer is read aloud. */
+  const [answering, setAnswering] = useState<number | null>(null);
+  const waitingFor = useRef<number | null>(null);
+  const wait = (id: number | null) => {
+    waitingFor.current = id;
+    setAnswering(id);
+  };
+  const answered = (id: number, topic: Topic, stopped: boolean) => {
+    if (waitingFor.current !== id) return; // another question came in between
+    wait(null);
+    if (stopped || !wantsMore.current || topic === "bye") return setEnded({ why: null });
+    if (document.hidden) return setEnded({ why: AWAY });
     rounds.current.asked++;
     rounds.current.lost = topic === "none" ? rounds.current.lost + 1 : 0;
-    (rounds.current.asked < MAX_ROUNDS && rounds.current.lost < MAX_LOST ? setAgain : setEnded)((n) => n + 1);
+    if (rounds.current.lost >= MAX_LOST) setEnded({ why: LOST });
+    else if (rounds.current.asked >= MAX_ROUNDS) setEnded({ why: LONG });
+    else setAgain((n) => n + 1);
   };
 
   const settle = (id: number, topic: Topic, open: boolean, aloud: boolean, advice?: Advice) => {
@@ -182,6 +194,7 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
   const ask = async (said: string, aloud = false, known?: Topic) => {
     const id = next.current++;
     stopSpeaking();
+    wait(aloud ? id : null);
     const before = latest.current.filter((x) => x.topic).slice(-3).map(({ said, topic }) => ({ said, topic: topic! }));
     const found = known ? { topic: known, open: false } : findTopic(said, before.at(-1)?.topic);
     change((all) => [...all.slice(1 - KEPT), { id, said, topic: null, aloud }]);
@@ -234,12 +247,16 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
             }}
             onPick={tap}
             onTicket={onTicket}
-            onSaid={answered}
+            mayTalk={() => waitingFor.current === turn.id}
+            onSaid={(topic, stopped) => answered(turn.id, topic, stopped)}
           />
         ))}
         {live && <p className="asked live" aria-hidden="true">{live}</p>}
       </div>
-      <Composer voice={voice} onWords={setLive} ended={ended} onAsk={(text, aloud) => void ask(text, aloud)} onTap={() => void (rounds.current = { asked: 0, lost: 0 })} again={again} handsFree={handsFree} onHandsFree={changeHandsFree} />
+      <Composer voice={voice} onWords={setLive} ended={ended} onAsk={(text, aloud) => void ask(text, aloud)} onTap={() => {
+        rounds.current = { asked: 0, lost: 0 };
+        wait(null);
+      }} answering={answering !== null} again={again} handsFree={handsFree} onHandsFree={changeHandsFree} />
     </dialog>
   );
 }
@@ -262,11 +279,13 @@ interface TurnProps {
   onUpload: () => void;
   onPick: (topic: Topic, text: string) => void;
   onTicket: (t: Ticket) => void;
-  /** The answer was read aloud to the end, or there was none to read. */
-  onSaid: (topic: Topic) => void;
+  /** False once the seller has asked something else. */
+  mayTalk: () => boolean;
+  /** The answer was read aloud, or there was none to read. `stopped` when the seller cut it short. */
+  onSaid: (topic: Topic, stopped: boolean) => void;
 }
 
-function TurnView({ turn, last, shop, page, onGo, onUpload, onPick, onTicket, onSaid }: TurnProps) {
+function TurnView({ turn, last, shop, page, onGo, onUpload, onPick, onTicket, mayTalk, onSaid }: TurnProps) {
   const { topic, advice } = turn;
   const checking = topic === "result" && shop.ticket !== null && !shop.isUpload;
   const result = useResult(checking ? shop.ticket : null, onTicket);
@@ -291,9 +310,10 @@ function TurnView({ turn, last, shop, page, onGo, onUpload, onPick, onTicket, on
   useEffect(() => {
     if (said.current || !words) return;
     said.current = true;
-    const done = () => onSaid(text ? topic! : "none");
+    if (!mayTalk()) return;
+    const done = (stopped = false) => onSaid(text ? topic! : "none", stopped);
     speak(`chat-${turn.id}`, words).then(
-      (all) => all && done(),
+      (all) => done(!all),
       (e) => {
         toast.show({ id: "voice", tone: "warn", text: tr(messageOfVoice(e)) });
         done(); // the answer is on the screen, so the conversation goes on
@@ -444,7 +464,7 @@ function Dig({ question, auto }: { question: string; auto: boolean }) {
   );
 }
 
-type Mic = { state: "off" } | { state: "starting" } | { state: "listening"; recording: Recording } | { state: "writing" };
+type Mic = { state: "off" } | { state: "starting" } | { state: "again" } | { state: "listening"; recording: Recording } | { state: "writing" };
 
 interface ComposerProps {
   voice: Voice;
@@ -453,31 +473,51 @@ interface ComposerProps {
   onTap: () => void;
   /** Opens the microphone by itself when this goes up. */
   again: number;
-  /** Goes up when the conversation ended by itself. */
-  ended: number;
+  /** A spoken question is being answered. */
+  answering: boolean;
+  /** Set when the conversation ended by itself, with the reason, if the seller needs one. */
+  ended: { why: string | null } | null;
   /** The words so far, while the seller is talking. Empty once they're asked. */
   onWords: (text: string) => void;
   handsFree: boolean;
   onHandsFree: (on: boolean) => void;
 }
 
-const STOPPED = "I stopped listening. Tap the button to go on.";
+const SILENT = "I didn't hear you for a while, so I turned the microphone off.";
+const AWAY = "You left this page, so I turned the microphone off.";
+const LOST = "I couldn't answer the last few questions. Try one of the questions above.";
+const LONG = "We've talked for a while, so I turned the microphone off.";
 
-function Composer({ voice, onAsk, onTap, again, ended, onWords, handsFree, onHandsFree }: ComposerProps) {
+function Composer({ voice, onAsk, onTap, answering, again, ended, onWords, handsFree, onHandsFree }: ComposerProps) {
   const [text, setText] = useState("");
   const [mic, setMic] = useState<Mic>({ state: "off" });
   const [problem, setProblem] = useState<string | null>(null);
+  /** Why the conversation stopped. Null when it's simply the seller's turn to start one. */
+  const [paused, setPaused] = useState<string | null>(null);
+  const [talked, setTalked] = useState(false);
   const loudness = useRef<HTMLSpanElement>(null);
+  const microphone = useRef<Microphone | null>(null);
   const running = useRef<Recording | null>(null);
   const here = useRef(true);
+  const micOff = () => {
+    microphone.current?.close();
+    microphone.current = null;
+  };
   useEffect(() => {
     here.current = true;
-    const away = () => document.hidden && running.current?.cancel(); // so does going to another app or tab
+    // Going to another app or tab turns the microphone off, and so does closing the chat.
+    const away = () => {
+      if (!document.hidden || !microphone.current) return;
+      setPaused(AWAY);
+      running.current?.cancel();
+      micOff();
+    };
     document.addEventListener("visibilitychange", away);
     return () => {
       here.current = false;
       document.removeEventListener("visibilitychange", away);
-      running.current?.cancel(); // closing the chat turns the microphone off
+      running.current?.cancel();
+      micOff();
     };
   }, []);
 
@@ -485,13 +525,19 @@ function Composer({ voice, onAsk, onTap, again, ended, onWords, handsFree, onHan
     if (again && handsFree) void talk(true);
   }, [again]);
   useEffect(() => {
-    if (ended) setProblem(STOPPED);
+    if (!ended) return;
+    micOff();
+    setPaused(ended.why);
   }, [ended]);
+  useEffect(() => {
+    if (!handsFree && mic.state === "off") micOff();
+  }, [handsFree]);
 
   const keepOn = useRef(handsFree); // the switch can be turned off while the microphone is on
   keepOn.current = handsFree;
   const silent = useRef(0);
   const tapped = useRef(false);
+  const ending = useRef(false);
 
   const talk = async (byItself = false) => {
     if (mic.state === "listening") {
@@ -503,22 +549,36 @@ function Composer({ voice, onAsk, onTap, again, ended, onWords, handsFree, onHan
     if (!byItself) onTap();
     silent.current = 0;
     tapped.current = false;
+    ending.current = false;
+    let asked = false;
     stopSpeaking();
     allowSpeaking();
     setProblem(null);
-    setMic({ state: "starting" });
+    setPaused(null);
+    setTalked(true);
+    setMic({ state: byItself ? "again" : "starting" });
     try {
+      if (!microphone.current?.alive()) {
+        micOff();
+        const opened = await openMicrophone();
+        if (!here.current || document.hidden || ending.current) return opened.close();
+        microphone.current = opened;
+      }
       if (byItself) await chime();
       for (let heard: string | null = null; heard === null; ) {
-        if (!here.current) return;
+        if (!here.current || !microphone.current) return;
         heard = await listen(byItself);
-        if (heard) return onAsk(heard, true);
+        if (heard) {
+          asked = true;
+          return onAsk(heard, true);
+        }
       }
     } catch (e) {
       if (here.current) setProblem(e instanceof VoiceError || e instanceof ApiError ? e.message : "The microphone didn't start. Another app may be using it. Try again, or type your question.");
     } finally {
       running.current = null;
       loudness.current?.style.setProperty("--loud", "0");
+      if (!asked || !keepOn.current) micOff(); // in a conversation it stays open for the next question
       if (here.current) {
         onWords("");
         setMic({ state: "off" });
@@ -526,29 +586,40 @@ function Composer({ voice, onAsk, onTap, again, ended, onWords, handsFree, onHan
     }
   };
 
+  /** The seller's own end of the conversation. */
+  const end = () => {
+    ending.current = true;
+    onTap();
+    stopSpeaking((id) => id.startsWith("chat"));
+    setPaused(null);
+    setProblem(null);
+    running.current?.cancel();
+    micOff();
+  };
+
   /** Listens once. The words, null to listen again, or an empty text when it's over. */
   const listen = async (byItself: boolean): Promise<string | null> => {
     let live = "";
     let open = true;
-    const recording = await record(
+    const recording = microphone.current!.record(
       (x) => loudness.current?.style.setProperty("--loud", String(Math.min(1, x * 9))),
       (words) => open && here.current && onWords((live = words)),
       voice === "device",
     );
-    if (!here.current) return recording.cancel(), "";
     running.current = recording;
     setMic({ state: "listening", recording });
+    const over = () => !here.current || ending.current || document.hidden;
     /** In a conversation, a pause or a cough isn't the end. */
-    const again = () => keepOn.current && !tapped.current && !document.hidden && ++silent.current < MAX_SILENT;
+    const again = () => keepOn.current && !tapped.current && microphone.current?.alive() === true && ++silent.current < MAX_SILENT;
     try {
       const sound = await recording.sound;
       running.current = null;
-      if (!here.current) return "";
+      if (over()) return "";
       if (!sound) {
-        if (live && !document.hidden) return live; // too soft for the recording, but Chrome made it out
+        if (live) return live; // too soft for the recording, but Chrome made it out
         if (again()) return null;
-        if (!byItself && !keepOn.current) throw new VoiceError("I didn't hear anything. Tap the button and speak close to the phone.");
-        return setProblem(STOPPED), "";
+        if (!byItself && (tapped.current || !keepOn.current)) throw new VoiceError("I didn't hear anything. Tap the button and speak close to the phone.");
+        return setPaused(SILENT), "";
       }
       setMic({ state: "writing" });
       let heard = "";
@@ -558,11 +629,13 @@ function Composer({ voice, onAsk, onTap, again, ended, onWords, handsFree, onHan
       } catch (e) {
         failed = e;
       }
-      if (!here.current) return "";
+      if (over()) return "";
       heard ||= live; // Chrome's own words are nearly as good
-      if (heard) return heard;
-      if (failed) throw failed;
-      if (again()) return null;
+      if (heard) return setProblem(null), heard;
+      const more = again();
+      if (failed && !more) throw failed;
+      if (failed) setProblem(failed instanceof ApiError || failed instanceof VoiceError ? failed.message : "I didn't hear any words. Try again, or type your question.");
+      if (more) return null; // it listens on, and says what went wrong
       throw new VoiceError("I didn't hear any words. Try again, or type your question.");
     } finally {
       open = false;
@@ -601,18 +674,38 @@ function Composer({ voice, onAsk, onTap, again, ended, onWords, handsFree, onHan
   };
   const canTalk = voice === "server" || (voice === "device" && device === "ready");
 
-  const listening = mic.state === "listening";
+  const sounding = useSounding();
+  const reading = useSpeaking()?.startsWith("chat") === true && sounding;
+  const phase = mic.state !== "off" ? mic.state : reading ? "speaking" : answering ? "thinking" : paused ? "paused" : talked && !problem ? "yours" : "off";
+  const active = phase !== "off" && phase !== "paused" && phase !== "yours" && phase !== "starting";
+  const busy = phase === "starting" || phase === "again" || phase === "writing";
+  /** What's happening, what to do next, and what the button does. */
+  const [title, hint, does] = {
+    off: [t("Talk to me"), t("Tap the button and ask, for example: Why did my profit fall?"), t("Tap and speak")],
+    starting: [t("Starting the microphone…"), t("If your browser asks, allow the microphone."), t("One moment…")],
+    again: [t("Your turn"), t("Speak after the sound."), t("One moment…")],
+    listening: [t("I'm listening. Speak now"), t("When you stop talking, I answer by myself."), t("I'm done talking")],
+    writing: [t("Writing down what you said…"), t("Your answer comes next."), t("One moment…")],
+    thinking: [t("Finding your answer…"), handsFree ? t("I'll read it aloud, then listen again.") : t("I'll read it aloud."), t("Ask something else")],
+    speaking: [t("I'm answering"), handsFree && answering ? t("When I finish, I listen again by myself.") : t("Tap the button to ask the next question."), t("Stop and let me talk")],
+    yours: [t("Your turn"), t("Tap the button to ask the next question."), t("Tap and speak")],
+    paused: [t("I stopped listening"), paused ? tr(paused) : "", t("Tap to go on")],
+  }[phase];
   return (
     <div className="composer">
       {problem && <p className="badge warn" role="alert">{tr(problem)}</p>}
       {canTalk ? (
         <>
-          <button className={`mic primary${listening ? " on" : ""}`} onClick={() => void talk()} disabled={mic.state === "starting" || mic.state === "writing"} autoFocus>
-            <span className="mic-mark" ref={loudness}>{mic.state === "starting" || mic.state === "writing" ? <Spinner /> : <Icon name={listening ? "stop" : "mic"} />}</span>
-            <span role="status">
-              {listening ? t("I'm listening. Tap when you're done") : mic.state === "writing" ? t("Writing down what you said…") : mic.state === "starting" ? t("Starting the microphone…") : t("Tap and speak")}
-            </span>
-          </button>
+          <div className="talk-state" data-phase={phase} role="status">
+            <span className="mic-mark" ref={loudness}>{(busy && phase !== "again") || phase === "thinking" ? <Spinner /> : <Icon name={phase === "speaking" ? "speaker" : "mic"} />}</span>
+            <p><b>{title}</b><small>{hint}</small></p>
+          </div>
+          <div className="talk-buttons">
+            <button className={`mic primary${phase === "listening" ? " on" : ""}`} onClick={() => void talk()} disabled={busy} autoFocus>
+              <Icon name={phase === "listening" ? "stop" : "mic"} /> {does}
+            </button>
+            {active && <button className="end-talk" onClick={end}>{t("End")}</button>}
+          </div>
           <label className="hands-free">
             <input type="checkbox" role="switch" checked={handsFree} onChange={(e) => onHandsFree(e.target.checked)} />
             <span>{t("Keep talking")}<small>{t("I listen again after each answer. Say “stop” to end.")}</small></span>

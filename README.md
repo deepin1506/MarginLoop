@@ -35,8 +35,9 @@ Other commands:
 
 | Command | What it does |
 |---|---|
+| `npm run start:connected -- PROJECT_ID` | The app on this computer with Gemini and [the real TriageAgent and Drilldown](#the-helpers-screen-and-settings) |
 | `npm run demo` | [The demo without internet](#demo-without-internet) |
-| `npm test` | 447 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper, the activity log, the demo without internet) |
+| `npm test` | 452 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper, the activity log, the demo without internet) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
@@ -167,6 +168,8 @@ Limits: one product at a time, one row per order, and no GST, TCS or TDS yet, so
 
 ## Languages
 
+**Text size.** The **AA** button on every screen makes all text smaller or bigger, in four sizes. The choice stays on the device.
+
 The whole app works in English and Hindi. A seller can switch at any time, even in the middle of a plan.
 
 - **The app's own sentences are translated in advance**, in [`lang/hi.ts`](apps/web/src/lang/hi.ts). They appear at once, cost nothing and work without internet. A check reads the app's source and fails if a screen gains a sentence with no Hindi, or if a translation loses a value or changes a number.
@@ -183,11 +186,12 @@ The **Ask** button is on every screen. A seller can speak, type or tap a ready q
 - **Detailed questions.** One order by its number, which area or order size keeps the least, which orders lost money, how many came back, and totals for a month. The server adds these up from the orders ([`lookup.ts`](apps/server/src/helper/lookup.ts)).
 - **Follow-up questions.** "Why is that?", "and returns?" or "in which area?" are understood from what was asked just before.
 - **Advice, without invented numbers.** For questions such as "should I raise my price?", Gemini writes a short suggestion with named blanks, such as `{profit_now}`, and MarginLoop fills them in. [`advice.ts`](apps/server/src/helper/advice.ts) turns away an answer that holds a number of its own, a promise, or a claim that it did something. Gemini gets one more try, and then the seller gets the nearest calculated answer instead. The wording and the choice of blank are still Gemini's, so the chat labels it as advice.
-- **Hands-free.** With **Keep talking** on, the mic opens again after each answer. If an answer can't be fetched, the helper says so and listens again. It stops after two silences in a row, on "stop" or "बस", when the chat closes or the page is hidden, after 15 questions, or after three in a row it couldn't answer.
+- **The conversation goes on by itself.** One tap starts it. After each answer the helper listens again, until the seller taps **End**, says "stop" or "बस", or turns **Keep talking** off. It also ends after 40 seconds of silence, when the chat closes or the page is hidden, after 15 questions, or after three in a row it couldn't answer.
+- **It always says where it is**: listening, writing down, finding the answer, answering, or stopped and why, with what to do next.
 - **Words appear as they're said**, in Chrome on a computer. Chrome's own speech service, also from Google, writes them down live ([`voice.ts`](apps/web/src/voice.ts)). The question itself still comes from the recording. Chrome's words are used only when the recording can't be read. In other browsers and on phones, the words show once the seller stops talking.
 - **It can't say yes.** Saying "yes, start the plan" opens nothing and saves nothing. The helper explains that only the seller can decide, on the plan's own screen. It can ask TriageAgent to write a complaint, but filing it takes a yes on the result screen.
 - **It can ask Drilldown.** When a seller asks about one cost, Drilldown looks for the reason, and each step shows as it happens.
-- **Recordings aren't kept.** The mic starts with a tap and stops when the seller stops talking, after 20 seconds at most. The sound goes through the server to Google's speech model with storing turned off, and MarginLoop never saves or logs it. On the free Gemini plan, Google may use it to improve its products, and the note beside the mic says so.
+- **Recordings aren't kept.** The mic opens with a tap and stays open until the conversation ends, so the browser may show its mic mark all that time. It records only while the helper says it's listening, 20 seconds at most for a question. The sound goes through the server to Google's speech model with storing turned off, and MarginLoop never saves or logs it. On the free Gemini plan, Google may use it to improve its products, and the note beside the mic says so.
 - **Listen** reads a screen or an answer aloud. With an Azure Speech key it uses one natural Indian voice for English and Hindi ([`say.ts`](apps/server/src/helper/say.ts)). Without the key, without internet, or after 20,000 characters in a day, the device's own voice takes over. Hindi then needs a Hindi voice on the device, and the app says so when there is none. Microsoft gets the words that are read, and says it doesn't store them.
 
 Browsers allow the mic only on `https` addresses and on `localhost`. Without `GEMINI_API_KEY`, typing and reading aloud still work.
@@ -196,8 +200,9 @@ Browsers allow the mic only on `https` addresses and on `localhost`. Without `GE
 
 The **Activity** screen lists what was done in the shop, newest first: plans written, a yes or a no, payments checked, questions to Drilldown, each step of a complaint, and sign-ins. Failures are there with their reason, and one tap shows only those.
 
+- **It's live.** New lines show up by themselves, and **Working right now** shows each helper at work with its steps. The menu says so on every other screen ([`live.tsx`](apps/web/src/live.tsx)). The page asks every few seconds instead of keeping one request open, because Cloud Run charges for open requests.
 - The server writes each line as it happens ([`activity.ts`](apps/server/src/activity.ts)) and keeps the newest 200 with the tickets, so they survive a refresh and a restart. The lines about an uploaded sheet go when the upload goes.
-- What a seller says or types to the helper, the reason for a no, and passcodes are never written there.
+- A spoken question is listed as "You asked the helper something by voice." What a seller says or types to the helper, the reason for a no, and passcodes are never written there.
 - The same failure within ten minutes is one line. If a line can't be saved, the work it describes still goes on.
 
 ## Agents that work together
@@ -254,6 +259,8 @@ The **Helpers** screen shows each AI helper inside MarginLoop with its last job,
 | `TRIAGE_AGENT_KEY` | Its `API_KEY`. MarginLoop sends it only to that address |
 | `DRILLDOWN_URL` | Drilldown's address, with the same rule |
 | `DRILLDOWN_KEY` | Its `A2A_API_KEY`. MarginLoop sends it only to that address |
+
+`npm run start:connected -- PROJECT_ID` sets all four on your own computer: the keys come from Secret Manager straight into the app, and the addresses from the live app's settings. A complaint you approve there is really filed in TriageAgent's practice system.
 
 For each agent, set both or neither. The code is in [`agents/`](apps/server/src/agents).
 
@@ -393,7 +400,7 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | POST | `/api/helper/lookup` | `{ topic }`, such as `area:shipping`, `worst` or `order:2610 2` → figures from single orders |
 | POST | `/api/helper/say` | `{ text, lang }` → an MP3, up to 600 characters |
 | POST | `/api/helper/topic` | `{ question, lang, before }` → `{ topic }`, always one from a fixed list. For `advice`, also `{ answer, values }` |
-| GET | `/api/activity` | What happened, newest first: `{ entries }`, at most 200 |
+| GET | `/api/activity` | What happened, newest first, at most 200, and what's running: `{ entries, working }`. With `?after=ID`, `entries` is `null` when nothing is newer |
 | GET | `/api/agents` | The AI helpers and connected agents, with their last jobs |
 | POST | `/api/agents/check` | Reads each agent's card and tries its key |
 | POST | `/mcp` | The MCP tools above, for other agents. Needs the key when `MCP_API_KEY` is set |

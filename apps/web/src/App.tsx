@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, currentDataset, messageOf } from "./api";
-import { ActivitySection } from "./components/ActivitySection";
+import { ActivityNote, ActivitySection, WorkingStrip } from "./components/ActivitySection";
 import { AgentsSection } from "./components/AgentsSection";
 import { AnalyzeSection } from "./components/AnalyzeSection";
 import { AskButton, Chat } from "./components/Chat";
@@ -9,12 +9,14 @@ import { LanguagePicker } from "./components/language";
 import { ScreenSkeleton } from "./components/loading";
 import { useSignOut } from "./components/SignInGate";
 import { PlanSection } from "./components/PlanSection";
+import { TextSize } from "./components/TextSize";
 import { useToast } from "./components/toast";
 import { Brand, Icon, type PageId, type StepId } from "./components/ui";
 import { UploadPanel } from "./components/UploadPanel";
 import { VerifySection } from "./components/VerifySection";
 import { inr } from "./format";
 import { t, tr } from "./i18n";
+import { LiveProvider } from "./live";
 import { SavedBanner, setSaved } from "./saved";
 import { stopSpeaking, setNaturalVoice } from "./voice";
 import type { BoxForecast, DatasetInfo, Health, MarginAnalysis, Ticket } from "./types";
@@ -157,12 +159,14 @@ export function App() {
   );
 
   return (
+    <LiveProvider key={currentDataset.get() ?? "demo"} watching={step === "activity" && !uploading}>
     <HelpProvider page={step}>
     <div className={`shell${asking ? " is-asking" : ""}${uploading ? " is-uploading" : ""}${isUpload ? " is-upload" : ""}`}>
       <header className="rail">
         <Brand />
         <HelpButton />
         <LanguagePicker />
+        <TextSize />
         {!uploading && (
           <nav className="steps" aria-label={t("Steps")}>
             {data && <AskButton open={asking} onOpen={() => setAsking(!asking)} />}
@@ -187,7 +191,7 @@ export function App() {
               <Icon name="clock" />
               <span>
                 {t("Activity")}
-                <small>{t("What happened")}</small>
+                <ActivityNote />
               </span>
             </a>
           </nav>
@@ -206,6 +210,7 @@ export function App() {
 
       <main className="main">
         {data && <SavedBanner />}
+        {step !== "activity" && step !== "agents" && <WorkingStrip />}
         {notice && <p className="badge warn" role="status">{tr(notice)}</p>}
         {error && (
           <div className="badge bad" role="alert">
@@ -238,7 +243,7 @@ export function App() {
             </div>
 
             <div id="step-activity" hidden={step !== "activity"}>
-              <ActivitySection active={step === "activity" && !uploading} isUpload={isUpload} />
+              <ActivitySection isUpload={isUpload} />
             </div>
 
             <footer className="muted small">
@@ -253,6 +258,7 @@ export function App() {
       )}
     </div>
     </HelpProvider>
+    </LiveProvider>
   );
 }
 

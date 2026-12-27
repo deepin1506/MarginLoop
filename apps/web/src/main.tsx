@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { ErrorBoundary } from "./components/loading";
 import { SignInGate } from "./components/SignInGate";
+import { applyTextSize } from "./components/TextSize";
 import { ToastProvider } from "./components/toast";
 import { setLang, currentLang, useLang } from "./i18n";
 import "@fontsource-variable/anek-latin";
@@ -23,5 +24,6 @@ function Root() {
   );
 }
 
+applyTextSize();
 setLang(currentLang()); // tells the page which language it's in
 createRoot(document.getElementById("root")!).render(<StrictMode><Root /></StrictMode>);
