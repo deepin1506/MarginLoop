@@ -25,7 +25,7 @@ The yellow line on top says this is the demo without internet. Leave it there. I
 | 2:15 | On the result screen | "The sample jumps ahead to December. The box saved ₹32.21 an order on delivery and packing. The goal was ₹30. It also says returns look better, but only five came back, so it's too early to thank the box." |
 | 2:45 | Scroll to the ₹84.00 card and press **Write my complaint** | "It also found three orders with too much delivery charge. A second agent, TriageAgent, writes the complaint. MarginLoop checks every amount in it." |
 | 3:10 | Press **Yes, file it** | "Again, only after her yes. This goes to a practice system, not to a real marketplace." |
-| 3:25 | Open **Activity** | "And everything is on record: what happened, when, and who did it." |
+| 3:25 | Open **Activity** | "Each job is a card: who worked on it, each step, and the result. One tap opens the same job in the other agent's own app." |
 | 3:40 | Stop | "Why did my profit fall, and did my fix work? Now Kavita knows both." |
 
 ## If something goes wrong

@@ -198,10 +198,10 @@ Browsers allow the mic only on `https` addresses and on `localhost`. Without `GE
 
 ## What happened, when, and who did it
 
-The **Activity** screen lists what was done in the shop, newest first: plans written, a yes or a no, payments checked, questions to Drilldown, each step of a complaint, and sign-ins. Failures are there with their reason, and one tap shows only those.
+The **Activity** screen shows one card for each job: a question to Drilldown, a complaint with TriageAgent, a plan. A card says who has the work right now, ticks off each step with its time, and ends with the answer, the ticket number or the reason it stopped. The three agents are on top, each with a link to its own screen.
 
-- **It's live.** New lines show up by themselves, and **Working right now** shows each helper at work with its steps. The menu says so on every other screen ([`live.tsx`](apps/web/src/live.tsx)). The page asks every few seconds instead of keeping one request open, because Cloud Run charges for open requests.
-- The server writes each line as it happens ([`activity.ts`](apps/server/src/activity.ts)) and keeps the newest 200 with the tickets, so they survive a refresh and a restart. The lines about an uploaded sheet go when the upload goes.
+- **It's live.** Cards move by themselves. Drilldown and TriageAgent say when each of their steps began ([`jobs.ts`](apps/server/src/jobs.ts) builds the cards), and each card links to the same job in their app: Drilldown draws charts of the figures, TriageAgent shows its steps. The menu says so on every other screen ([`live.tsx`](apps/web/src/live.tsx)). The page asks every few seconds instead of keeping one request open, because Cloud Run charges for open requests.
+- **The full record, line by line** is folded away below the cards: payments checked, sign-ins and failures too. The server writes each line as it happens ([`activity.ts`](apps/server/src/activity.ts)) and keeps the newest 200 with the tickets, so they survive a refresh and a restart. The lines about an uploaded sheet go when the upload goes.
 - A spoken question is listed as "You asked the helper something by voice." What a seller says or types to the helper, the reason for a no, and passcodes are never written there.
 - The same failure within ten minutes is one line. If a line can't be saved, the work it describes still goes on.
 
@@ -400,7 +400,7 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | POST | `/api/helper/lookup` | `{ topic }`, such as `area:shipping`, `worst` or `order:2610 2` → figures from single orders |
 | POST | `/api/helper/say` | `{ text, lang }` → an MP3, up to 600 characters |
 | POST | `/api/helper/topic` | `{ question, lang, before }` → `{ topic }`, always one from a fixed list. For `advice`, also `{ answer, values }` |
-| GET | `/api/activity` | What happened, newest first, at most 200, and what's running: `{ entries, working }`. With `?after=ID`, `entries` is `null` when nothing is newer |
+| GET | `/api/activity` | What happened, newest first, at most 200, what's running, and the job cards: `{ entries, working, now, board }`. With `?after=ID`, `entries` is `null` when nothing is newer. With `?have=NAME`, `board` is `null` when it hasn't changed |
 | GET | `/api/agents` | The AI helpers and connected agents, with their last jobs |
 | POST | `/api/agents/check` | Reads each agent's card and tries its key |
 | POST | `/mcp` | The MCP tools above, for other agents. Needs the key when `MCP_API_KEY` is set |
