@@ -6,7 +6,7 @@ import ts from "typescript";
 
 const SRC = join(import.meta.dirname, "..", "src");
 /** Written by hand here because they're names, codes or data, not sentences to translate. */
-const NOT_TEXT = /^(MarginLoop|Kavita \(owner\)|Seller declined|GET|POST|AbortError|Enter|Escape|English|Language · भाषा|Gemini.*\$|ToastProvider.*)$/;
+const NOT_TEXT = /^(MarginLoop|Kavita \(owner\)|Seller declined|GET|POST|AbortError|Enter|Escape|English|Language · भाषा|Gemini.*\$|ToastProvider.*|\(prefers-color-scheme: dark\))$/;
 const LOOKS_LIKE_TEXT = /^(?=.*[a-z]{2})[A-Z“*(≥✓{].*$|^[a-z]+(?: [a-z(“]+)+/;
 /** Attributes a person sees or hears. Text in any other attribute is for the browser. */
 const SEEN = new Set(["label", "title", "placeholder", "aria-label", "busyLabel", "text", "hint", "alt", "sub", "head"]);

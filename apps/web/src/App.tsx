@@ -4,16 +4,18 @@ import { ActivityNote, ActivitySection, WorkingStrip } from "./components/Activi
 import { AgentsSection } from "./components/AgentsSection";
 import { AnalyzeSection } from "./components/AnalyzeSection";
 import { AskButton, Chat } from "./components/Chat";
+import { Display } from "./components/Display";
+import { Follow } from "./components/Follow";
 import { HelpButton, HelpProvider } from "./components/Help";
 import { LanguagePicker } from "./components/language";
 import { ScreenSkeleton } from "./components/loading";
 import { useSignOut } from "./components/SignInGate";
 import { PlanSection } from "./components/PlanSection";
-import { TextSize } from "./components/TextSize";
 import { useToast } from "./components/toast";
 import { Brand, Icon, type PageId, type StepId } from "./components/ui";
 import { UploadPanel } from "./components/UploadPanel";
 import { VerifySection } from "./components/VerifySection";
+import { HOME, type FollowKind } from "./follow";
 import { inr } from "./format";
 import { t, tr } from "./i18n";
 import { LiveProvider } from "./live";
@@ -131,9 +133,24 @@ export function App() {
     if (shown.current === step) return;
     shown.current = step;
     stopSpeaking((id) => id.startsWith("page"));
+    const card = landing.current && document.querySelector<HTMLElement>(`#step-${step} ${landing.current}`);
+    landing.current = null;
+    if (card) {
+      card.scrollIntoView({ block: "start" });
+      card.classList.add("arrived");
+      card.addEventListener("animationend", () => card.classList.remove("arrived"), { once: true });
+      card.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+      return;
+    }
     window.scrollTo(0, 0);
     document.querySelector<HTMLElement>(`#step-${step} h1`)?.focus({ preventScroll: true });
   }, [step]);
+  /** The card to show when the seller is brought back from watching an agent. */
+  const landing = useRef<string | null>(null);
+  const comeBack = (kind: FollowKind) => {
+    landing.current = HOME[kind].card;
+    location.hash = HOME[kind].page;
+  };
 
   const seller = data?.analysis.seller;
   const change = data?.analysis.waterfall.totalDelta ?? 0;
@@ -166,7 +183,7 @@ export function App() {
         <Brand />
         <HelpButton />
         <LanguagePicker />
-        <TextSize />
+        <Display />
         {!uploading && (
           <nav className="steps" aria-label={t("Steps")}>
             {data && <AskButton open={asking} onOpen={() => setAsking(!asking)} />}
@@ -211,6 +228,7 @@ export function App() {
       <main className="main">
         {data && <SavedBanner />}
         {step !== "activity" && step !== "agents" && <WorkingStrip />}
+        <Follow page={step} can={!uploading && !(asking && innerWidth < 700)} onBack={comeBack} />
         {notice && <p className="badge warn" role="status">{tr(notice)}</p>}
         {error && (
           <div className="badge bad" role="alert">

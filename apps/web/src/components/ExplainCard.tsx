@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useExplain } from "../explain";
+import { isFollowing } from "../follow";
 import type { ComponentKey, DimensionKey, Explanation } from "../types";
 import { clockTime } from "../format";
 import { t, tr } from "../i18n";
@@ -16,7 +17,7 @@ export function ExplainCard({ onLook }: { onLook: (component: ComponentKey, spli
   const [picked, setPicked] = useState<string | null>(null);
   const toast = useToast();
   const finished = useCallback(() => {
-    if (location.hash && location.hash !== "#analyze") {
+    if (!isFollowing() && location.hash && location.hash !== "#analyze") {
       toast.show({ id: "explain", tone: "info", text: t("Drilldown has finished with your question."), action: { label: t("Go to it"), run: () => void (location.hash = "analyze") } });
     }
   }, [toast]);
@@ -33,7 +34,7 @@ export function ExplainCard({ onLook }: { onLook: (component: ComponentKey, spli
 
   return (
     <section className="card explain">
-      <h2>{t("Want to know why?")}</h2>
+      <h2 tabIndex={-1}>{t("Want to know why?")}</h2>
       <p className="muted">
         {t("Tap a question. Drilldown, an AI helper, looks for the reason. It sees only totals, never an order number or a name, and MarginLoop checks its numbers.")}
       </p>

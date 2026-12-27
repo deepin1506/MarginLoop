@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, messageOf } from "./api";
+import { follow as watch } from "./follow";
 import type { ExplanationsView } from "./types";
 
 const MAX_MISSES = 6;
@@ -59,7 +60,9 @@ export function useExplain(onFinished?: () => void) {
     setSending(question);
     setError(null);
     try {
-      void follow(await api.post<ExplanationsView>("/api/explain", { question, again }));
+      const started = await api.post<ExplanationsView>("/api/explain", { question, again });
+      void follow(started);
+      if (busy(started)) watch("question");
       window.dispatchEvent(new CustomEvent(ASKED_EVENT, { detail: me.current }));
     } catch (e) {
       setError(messageOf(e));

@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
-import { currentLang, isTranslated, LANGUAGES, learn, setLang, t, template, useLang, type Lang } from "../i18n";
+import { currentLang, isTranslated, LANGUAGES, learn, SWITCHING, switchLang, t, template, useLang, whenSwitching, type Lang } from "../i18n";
 import { Spinner } from "./loading";
 
 /** say("This is the average for {paid}.", { paid: <Term …/> }). The translation decides where each part goes. */
@@ -12,13 +12,43 @@ export function say(text: string, parts: Record<string, ReactNode>): ReactNode {
     .map((piece, i) => <Fragment key={i}>{i % 2 ? parts[piece] : piece}</Fragment>);
 }
 
+/** Long enough to read, so the change is never just a flicker. */
+const COVER_MS = 1100;
+const FONT_MS = 4000;
+const FONT: Record<Lang, [string, string]> = { en: ['1em "Anek Latin Variable"', "A"], hi: ['1em "Anek Devanagari Variable"', "अ"] };
+
+/** Covers the app while its language changes, and until the letters of that language have loaded. */
+export function LanguageCurtain() {
+  const [to, setTo] = useState<{ lang: Lang; from: Lang } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => whenSwitching((next) => setTo({ lang: next, from: currentLang() })), []);
+  useEffect(() => {
+    if (!to) return;
+    let here = true;
+    box.current?.showPopover?.(); // on top of everything, the chat included
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    const letters = document.fonts?.load(...FONT[to.lang]).catch(() => {});
+    void Promise.all([wait(COVER_MS), Promise.race([letters, wait(FONT_MS)])]).then(() => here && setTo(null));
+    return () => void (here = false);
+  }, [to]);
+  if (!to) return null;
+  return (
+    <div className="curtain" ref={box} popover="manual" role="status">
+      <svg className="icon" viewBox="0 0 24 24" aria-hidden><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM3.8 9.5h16.4M3.8 14.5h16.4M12 3.5c-5 5-5 12 0 17M12 3.5c5 5 5 12 0 17" /></svg>
+      <p><b lang={to.lang}>{SWITCHING[to.lang].title}</b></p>
+      <p lang={to.lang}><Spinner /> {SWITCHING[to.lang].wait}</p>
+      <p className="curtain-from" lang={to.from}>{LANGUAGES[to.from]} → {LANGUAGES[to.lang]}</p>
+    </div>
+  );
+}
+
 export function LanguagePicker() {
   const lang = useLang();
   return (
     <label className="language">
       <svg className="icon" viewBox="0 0 24 24" aria-hidden><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM3.8 9.5h16.4M3.8 14.5h16.4M12 3.5c-5 5-5 12 0 17M12 3.5c5 5 5 12 0 17" /></svg>
       <span className="sr-only">Language · भाषा</span>
-      <select value={lang} onChange={(e) => setLang(e.target.value as Lang)}>
+      <select value={lang} onChange={(e) => switchLang(e.target.value as Lang)}>
         {Object.entries(LANGUAGES).map(([id, name]) => <option key={id} value={id} lang={id}>{name}</option>)}
       </select>
     </label>
@@ -31,7 +61,7 @@ export function LanguageButtons() {
   return (
     <div className="language-buttons" role="group" aria-label="Language · भाषा">
       {Object.entries(LANGUAGES).map(([id, name]) => (
-        <button key={id} lang={id} aria-pressed={lang === id} onClick={() => setLang(id as Lang)}>{name}</button>
+        <button key={id} lang={id} aria-pressed={lang === id} onClick={() => switchLang(id as Lang)}>{name}</button>
       ))}
     </div>
   );

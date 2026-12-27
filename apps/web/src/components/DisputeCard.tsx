@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useDispute } from "../dispute";
+import { isFollowing } from "../follow";
 import { dateTime, inr } from "../format";
 import { stop, t, tr } from "../i18n";
 import { isSavedDemo, SavedMark } from "../saved";
@@ -15,7 +16,7 @@ export function DisputeCard({ defaultApprover }: { defaultApprover: string }) {
   const [approver, setApprover] = useState(defaultApprover);
   const toast = useToast();
   const finished = useCallback((d: Dispute | null) => {
-    if (location.hash === "#verify") return;
+    if (isFollowing() || location.hash === "#verify") return;
     const ready = d?.state === "awaiting_approval";
     const text = ready ? t("TriageAgent's dispute is ready for you to read.") : d?.state === "filed" ? t("TriageAgent filed your dispute.") : t("TriageAgent couldn't finish the dispute.");
     toast.show({ id: "dispute", tone: ready || d?.state === "filed" ? "ok" : "warn", text, action: { label: t("Go to it"), run: () => void (location.hash = "verify") } });
@@ -39,7 +40,7 @@ export function DisputeCard({ defaultApprover }: { defaultApprover: string }) {
 
   return (
     <section className="card dispute">
-      <h2>{request ? t("You may have paid {amount} too much for delivery", { amount: inr(request.total_overcharged) }) : t("Checking your delivery charges…")}</h2>
+      <h2 tabIndex={-1}>{request ? t("You may have paid {amount} too much for delivery", { amount: inr(request.total_overcharged) }) : t("Checking your delivery charges…")}</h2>
       {!view && !error && <RowBones rows={3} />}
       {request && (
         <>

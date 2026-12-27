@@ -178,6 +178,7 @@ export function ActivitySection({ isUpload }: { isUpload: boolean }) {
         <p className="live-now"><i className="live-dot" /> <b>{t("Live")}</b> {t("New things show up here by themselves.")}</p>
       )}
       {!board && !error && <section className="card"><RowBones rows={5} /></section>}
+      <div className={`board${jobs.length ? " has-jobs" : ""}`}>
       {board && <Team board={board} />}
       {board && !jobs.length && (
         <section className="card empty">
@@ -187,6 +188,7 @@ export function ActivitySection({ isUpload }: { isUpload: boolean }) {
         </section>
       )}
       {jobs.map((job, i) => <JobCard key={job.id} job={job} open={i === 0} />)}
+      </div>
       {list.length > 0 && (
         <details className="card log">
           <summary>{t("The full record, line by line ({n})", { n: list.length })}</summary>

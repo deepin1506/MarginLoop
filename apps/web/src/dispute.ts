@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, messageOf } from "./api";
+import { follow as watch, unfollow } from "./follow";
 import type { Dispute, DisputeView } from "./types";
 
 const working = (d: Dispute | null | undefined) => d?.state === "asking" || d?.state === "filing";
@@ -55,10 +56,14 @@ export function useDispute(onFinished?: (d: Dispute | null) => void) {
   const send = async (what: "ask" | "approve" | "reject", url: string, body?: unknown) => {
     setBusy(what);
     setError(null);
+    if (what === "approve") watch("complaint"); // the answer to this one only comes once it's filed
     try {
-      void follow(await api.post<DisputeView>(url, body));
+      const started = await api.post<DisputeView>(url, body);
+      void follow(started);
+      if (what === "ask" && working(started.dispute)) watch("complaint");
       window.dispatchEvent(new CustomEvent(CHANGED_EVENT, { detail: me.current }));
     } catch (e) {
+      if (what === "approve") unfollow();
       await follow(); // another tab may have decided already, so show where it really is
       setError(messageOf(e));
     } finally {

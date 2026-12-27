@@ -13,6 +13,11 @@ export type Dictionary = Record<string, string>;
 /** Named in their own script, so everyone can find theirs. */
 export const LANGUAGES = { en: "English", hi: "हिन्दी" } as const;
 export type Lang = keyof typeof LANGUAGES;
+/** What the seller reads while the language changes, in the language that's coming. */
+export const SWITCHING: Record<Lang, { title: string; wait: string }> = {
+  en: { title: "Changing the app to English", wait: "One moment…" },
+  hi: { title: "ऐप की भाषा हिन्दी हो रही है", wait: "एक पल रुकिए…" },
+};
 const DICTIONARIES: Partial<Record<Lang, Dictionary>> = { hi };
 
 const LANG_KEY = "marginloop.lang";
@@ -49,6 +54,16 @@ export function setLang(next: Lang) {
     /* it lasts until the page closes */
   }
   changed();
+}
+
+/** Tells the screen that covers the app while its language changes. */
+let onSwitch: (to: Lang) => void = () => {};
+export const whenSwitching = (tell: (to: Lang) => void) => void (onSwitch = tell);
+/** The seller chose another language. */
+export function switchLang(next: Lang) {
+  if (next === lang) return;
+  onSwitch(next);
+  setLang(next);
 }
 
 /** Redraws the caller when the language changes, or when a new translation arrives. */

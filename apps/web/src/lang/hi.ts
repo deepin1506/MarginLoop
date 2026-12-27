@@ -1263,4 +1263,24 @@ export const hi: Record<string, string> = {
   "You said yes. Open the result to see if it helped.": "आपने हाँ कही। फ़ायदा हुआ या नहीं, यह नतीजे में देखें।",
   "You said yes to the plan.": "आपने प्लान के लिए हाँ कही।",
   "You said no. Nothing was started.": "आपने ना कहा। कुछ शुरू नहीं हुआ।",
+
+  // Watching an agent, and the way back
+  "You can watch the work here. I'll take you back when it's done.": "काम होते हुए यहाँ देखें। पूरा होते ही पिछली स्क्रीन अपने आप खुल जाएगी।",
+  "It didn't work this time. I'm taking you back, so you can try again.": "इस बार काम नहीं हुआ। पिछली स्क्रीन खुल रही है, वहाँ फिर कोशिश करें।",
+  "It's ready. I'm taking you back to read it.": "यह तैयार है। इसे पढ़ने के लिए पिछली स्क्रीन खुल रही है।",
+  "It's done. I'm taking you back to the answer.": "काम हो गया। जवाब वाली स्क्रीन खुल रही है।",
+  "Go back now": "अभी वापस जाएँ",
+  "Stay here": "यहीं रुकें",
+
+  // How the app looks
+  "Text and colours": "अक्षर और रंग",
+  "Light or dark": "हल्की या गहरी स्क्रीन",
+  "Light": "हल्की",
+  "Dark": "गहरी",
+  "Like my device": "डिवाइस जैसी",
+  "Colour": "रंग",
+  "Blue": "नीला",
+  "Green": "हरा",
+  "Purple": "बैंगनी",
+  "Brown": "भूरा",
 };

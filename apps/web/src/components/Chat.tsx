@@ -7,7 +7,7 @@ import { useDispute } from "../dispute";
 import { useExplain } from "../explain";
 import { followUps, isLookup, isTopic, lookupReply, replyTo, suggestions, type LookupTopic, type Reply, type Shop, type Suggestion, type Topic } from "../helper";
 import { inr } from "../format";
-import { currentLang, setLang, stop, t, tr } from "../i18n";
+import { currentLang, stop, switchLang, t, tr } from "../i18n";
 import { findTopic } from "../lang/heard";
 import { answerOf } from "../result";
 import { SavedMark } from "../saved";
@@ -177,7 +177,7 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
   };
 
   const settle = (id: number, topic: Topic, open: boolean, aloud: boolean, advice?: Advice) => {
-    if (topic === "lang:hi" || topic === "lang:en") setLang(topic === "lang:hi" ? "hi" : "en");
+    if (topic === "lang:hi" || topic === "lang:en") switchLang(topic === "lang:hi" ? "hi" : "en");
     change((all) => all.map((x) => (x.id === id ? { ...x, topic, advice } : x)));
     if (!open) return;
     const reply = replyTo(topic, shop);
