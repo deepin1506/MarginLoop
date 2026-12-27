@@ -37,9 +37,10 @@ Other commands:
 |---|---|
 | `npm run start:connected -- PROJECT_ID` | The app on this computer with Gemini and [the real TriageAgent and Drilldown](#the-helpers-screen-and-settings) |
 | `npm run demo` | [The demo without internet](#demo-without-internet) |
-| `npm test` | 470 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper, the activity log, the demo without internet) |
+| `npm test` | 485 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper, the activity log, the sample shops, the demo without internet) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
+| `npm run fixtures:shops` | Regenerate [the other sample shops](#sample-shops) in `fixtures/shops` (deterministic) |
 | `npm run fixtures:uploads` | Rewrite the two sample workbooks in `fixtures/upload-samples` |
 | `npm run demo:reset` | Delete local tickets/proposals (`.data/store.json`) for a fresh demo |
 | `npm run mcp` | Start the MCP server on stdio. AI apps normally start it themselves |
@@ -49,6 +50,22 @@ Other commands:
 | `npm run gemini:models` | List models your `GEMINI_API_KEY` can call |
 
 With no `GEMINI_API_KEY`, ticket drafting uses the **offline template**, the same deterministic test double the automated checks use. The UI labels which drafter wrote each draft. To use Gemini, run `GEMINI_API_KEY=… npm start`. See [Gemini](#gemini) below.
+
+## Sample shops
+
+**Change shop**, by the shop's name, opens a list of five. All of them are made up, and the same calculations work out every one.
+
+| Shop | What went wrong | Profit per order | How it ends |
+|---|---|---|---|
+| Kalaa Ghar Studio, mugs | Discounts, returns and delivery | ₹125.04 → ₹64.25 | The smaller box works. 3 orders were overcharged by ₹84 |
+| Diya Glass Works, lanterns | Items come back broken | ₹143.81 → ₹41.74 | The smaller box breaks more, so the goal isn't reached. 2 orders were overcharged by ₹48 |
+| Panipat Home Linen, cushion covers | The discount is too big | ₹238.22 → ₹132.82 | The box is already right, so there is no plan |
+| Malabar Spice Box, gift boxes | Delivery costs more | ₹209.18 → ₹154.24 | Too early to say: only 16 of 82 test orders are paid. 1 order was overcharged by ₹36 |
+| Channapatna Toy House, toy trains | Nothing: a good month | ₹155.87 → ₹216.46 | The smaller box saves a little more. No overcharge |
+
+Each shop keeps its own plan, ticket, complaint and activity, so switching loses nothing. In the demo without internet, saved AI answers exist only for the first shop. The others work without the AI helpers there, and the app says so.
+
+`npm run fixtures:shops` writes them from [`scripts/generate-shops.ts`](scripts/generate-shops.ts). The MCP server covers the first shop only.
 
 ## Demo without internet
 
@@ -168,9 +185,9 @@ Limits: one product at a time, one row per order, and no GST, TCS or TDS yet, so
 
 ## Languages
 
-**Text size.** The **AA** button on every screen makes all text smaller or bigger, in four sizes. The choice stays on the device.
+**Text size and colours.** The **AA** button on every screen makes all text smaller or bigger, in four sizes. It also has a light screen, a dark one or the device's own choice, and four colours. The choices stay on the device.
 
-The whole app works in English and Hindi. A seller can switch at any time, even in the middle of a plan.
+The whole app works in English and Hindi. A seller can switch at any time, even in the middle of a plan. A full screen says so in both languages while the app changes over.
 
 - **The app's own sentences are translated in advance**, in [`lang/hi.ts`](apps/web/src/lang/hi.ts). They appear at once, cost nothing and work without internet. A check reads the app's source and fails if a screen gains a sentence with no Hindi, or if a translation loses a value or changes a number.
 - **Text an AI wrote is translated by Gemini** ([`translate.ts`](apps/server/src/translate.ts)). The app shows a translation only if every sentence has exactly the same numbers and codes as the English, and promises nothing. If one sentence fails twice, the seller sees the English, never a mix.
@@ -200,6 +217,7 @@ Browsers allow the mic only on `https` addresses and on `localhost`. Without `GE
 
 The **Activity** screen shows one card for each job: a question to Drilldown, a complaint with TriageAgent, a plan. A card says who has the work right now, ticks off each step with its time, and ends with the answer, the ticket number or the reason it stopped. The three agents are on top, each with a link to its own screen.
 
+- **It opens by itself.** Asking Drilldown or TriageAgent opens Activity, and when the work is done the app goes back to the answer. **Stay here** or leaving the screen stops that ([`follow.ts`](apps/web/src/follow.ts)).
 - **It's live.** Cards move by themselves. Drilldown and TriageAgent say when each of their steps began ([`jobs.ts`](apps/server/src/jobs.ts) builds the cards), and each card links to the same job in their app: Drilldown draws charts of the figures, TriageAgent shows its steps. The menu says so on every other screen ([`live.tsx`](apps/web/src/live.tsx)). The page asks every few seconds instead of keeping one request open, because Cloud Run charges for open requests.
 - **The full record, line by line** is folded away below the cards: payments checked, sign-ins and failures too. The server writes each line as it happens ([`activity.ts`](apps/server/src/activity.ts)) and keeps the newest 200 with the tickets, so they survive a refresh and a restart. The lines about an uploaded sheet go when the upload goes.
 - A spoken question is listed as "You asked the helper something by voice." What a seller says or types to the helper, the reason for a no, and passcodes are never written there.
@@ -381,6 +399,7 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | POST | `/api/uploads/files` | One file as raw bytes, with its name in `x-file-name` |
 | POST | `/api/uploads/suggest`, `/api/uploads/inspect` | Suggested columns; values that need a meaning |
 | POST | `/api/uploads` | The confirmed columns and answers → `datasetId` |
+| GET | `/api/shops` | The sample shops to choose from. Send a shop's `id` as `x-dataset-id` with any other call to work in it |
 | GET | `/api/dataset` | What the seller typed, and how the sheets were read |
 | POST | `/api/proposals` with `{"offline": true}` | A draft at once, without Gemini |
 | POST | `/api/proposals` | Draft + guardrails → `awaiting_approval` or `needs_revision` |

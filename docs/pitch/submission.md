@@ -21,7 +21,7 @@ Small marketplace sellers in India see their sales go up and their profit go dow
 3. **Your OK.** Nothing is saved until the seller says yes to the exact words on the screen.
 4. **Result.** Only orders that have been paid for count. Half the orders stay in the old box over the same dates, so the season can't take the credit.
 
-The seller can use it in English or Hindi, ask by voice, hear the answers, and see everything that happened on the Activity screen.
+The seller can use it in English or Hindi, ask by voice, hear the answers, and see everything that happened on the Activity screen, which opens by itself while an agent works. They can also pick a light or dark screen, a colour and a text size.
 
 **How we use Gemini**
 
@@ -37,6 +37,8 @@ The seller can use it in English or Hindi, ask by voice, hear the answers, and s
 
 **Result in the sample shop.** The smaller box saved ₹32.21 per paid order on delivery and packing, against a goal of ₹30. Compared with orders in the old box on the same dates, the saving was ₹35.66, likely between ₹29.90 and ₹41.41. The saving on returns was too early to call, and the app says so.
 
+**Five sample shops.** Each has a different problem: mixed costs, breakage, a discount that is too big, dearer delivery, and a good month. In one of them the smaller box does not work, and the app says so.
+
 **Built with.** TypeScript, React, Fastify, Gemini API, Cloud Run, Firestore, A2A, MCP, Azure Speech for the reading voice.
 
 **What was new in this sprint.** All of MarginLoop, and the A2A connections. Drilldown and TriageAgent existed before the sprint, and gained an A2A door during it.
@@ -46,5 +48,5 @@ The seller can use it in English or Hindi, ask by voice, hear the answers, and s
 - All shop data is made up. No real seller has used it yet.
 - Complaints go to a practice system, not to a marketplace.
 - The Hindi was written by an AI and needs a review by a Hindi speaker.
-- Complaints, Drilldown and the result screen work for the sample shop. An uploaded sheet gets the problem and the plan.
+- Complaints, Drilldown and the result screen work for the sample shops. An uploaded sheet gets the problem and the plan.
 - An uploaded sheet is forgotten when the server restarts.

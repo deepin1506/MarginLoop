@@ -23,10 +23,11 @@ The yellow line on top says this is the demo without internet. Leave it there. I
 | 1:30 | Close the chat, change back to English, press **See the plan**, then **Show Gemini's version** | "Our code worked out that a smaller box saves about ₹38.30 an order. Gemini wrote the plan in plain words. Code checked every number, and a second AI checked the wording." |
 | 2:00 | Press **Yes, start this plan** | "Nothing happens until she says yes. Her yes is for exactly these words." |
 | 2:15 | On the result screen | "The sample jumps ahead to December. The box saved ₹32.21 an order on delivery and packing. The goal was ₹30. It also says returns look better, but only five came back, so it's too early to thank the box." |
-| 2:45 | Scroll to the ₹84.00 card and press **Write my complaint** | "It also found three orders with too much delivery charge. A second agent, TriageAgent, writes the complaint. MarginLoop checks every amount in it." |
-| 3:10 | Press **Yes, file it** | "Again, only after her yes. This goes to a practice system, not to a real marketplace." |
+| 2:45 | Scroll to the ₹84.00 card and press **Write my complaint** | "It also found three orders with too much delivery charge. A second agent, TriageAgent, writes the complaint." Activity opens by itself: "Here she can watch it work, step by step. MarginLoop checks every amount in it." Then the app goes back on its own |
+| 3:10 | Press **Yes, file it** | "Again, only after her yes. This goes to a practice system, not to a real marketplace." Wait for the app to come back by itself |
 | 3:25 | Open **Activity** | "Each job is a card: who worked on it, each step, and the result. One tap opens the same job in the other agent's own app." |
-| 3:40 | Stop | "Why did my profit fall, and did my fix work? Now Kavita knows both." |
+| 3:40 | If there is time: **Problem** → **Change shop** → **Too many items come back broken** → plan → yes → result | "And it doesn't always say yes. In this glass shop the smaller box saved on delivery but broke more, so MarginLoop says it didn't work." |
+| 4:00 | Stop | "Why did my profit fall, and did my fix work? Now Kavita knows both." |
 
 ## If something goes wrong
 
@@ -42,7 +43,8 @@ The yellow line on top says this is the demo without internet. Leave it there. I
 | Question | Answer |
 |---|---|
 | Can the AI get a number wrong? | "Our code calculates every number. A draft with a number that doesn't match is stopped before the seller can say yes to it." |
-| Is this real data? | "No. The shop and its orders are made up. It shows that the method works, not how much a real shop will save." |
+| Does it work for other shops? | "There are five sample shops, each with a different problem: breakage, a discount that's too big, delivery, and even a good month. The same code works them all out." |
+| Is this real data? | "No. The shops and their orders are made up. It shows that the method works, not how much a real shop will save." |
 | How do you know the box helped, and not the season? | "Every second order stayed in the old box over the same dates. Against those, the saving on delivery and packing was ₹35.66, likely between ₹29.90 and ₹41.41." |
 | Why three agents? | "Each does one job and can be used alone. They talk over A2A, an open standard, and MarginLoop checks what comes back." |
 | What was built in this sprint? | "MarginLoop, and its connections to the other two. Drilldown and TriageAgent existed before." |
