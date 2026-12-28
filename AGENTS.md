@@ -1,6 +1,6 @@
 # MarginLoop: rules for AI coding agents
 
-MarginLoop tells a small Indian marketplace seller why profit per order fell, and whether the change they tried helped. Read [README.md](README.md) for how it works. The current task is in [docs/phase-2-brief.md](docs/phase-2-brief.md).
+MarginLoop tells a small Indian marketplace seller why profit per order fell, and whether the change they tried helped. Read [README.md](README.md) for how it works. Every planned phase is built, merged into `main` and live, so take the current task from the user. [docs/phase-2-brief.md](docs/phase-2-brief.md) is finished and kept only as a record: don't follow it.
 
 **The main rule: application code computes every number. Gemini drafts, explains and classifies. A person approves anything that changes the seller's business.**
 

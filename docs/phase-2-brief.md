@@ -1,5 +1,7 @@
 # Phase 2 brief: Gemini 4 core
 
+> **Finished.** This is only a record of how Phase 2 was planned. Don't follow these steps: they start from old code. Start new work on a new branch from `main`.
+
 For the AI agent in Google Antigravity. The rules in [AGENTS.md](../AGENTS.md) apply throughout.
 
 ## Starting (for Deepin)
