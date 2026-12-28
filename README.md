@@ -37,7 +37,7 @@ Other commands:
 |---|---|
 | `npm run start:connected -- PROJECT_ID` | The app on this computer with Gemini and [the real TriageAgent and Drilldown](#the-helpers-screen-and-settings) |
 | `npm run demo` | [The demo without internet](#demo-without-internet) |
-| `npm test` | 485 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper, the activity log, the sample shops, the demo without internet) |
+| `npm test` | 523 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper, the activity log, the sample shops, the demo without internet) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run fixtures:shops` | Regenerate [the other sample shops](#sample-shops) in `fixtures/shops` (deterministic) |
@@ -396,6 +396,7 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | GET | `/api/health` | Store and drafter in use |
 | GET | `/api/analysis` | Headline, waterfall, drivers, mix/rate breakdowns |
 | GET | `/api/analysis/orders?component=&period=&dimension=&segment=` | Source orders behind a component |
+| GET | `/api/checks` | Orders to check: areas where returns jumped, odd refunds, delivery above the rate list |
 | GET | `/api/forecast` | Smaller-box forecast, assumptions, target, replayed orders |
 | GET, POST | `/api/session` | Whether you're signed in; sign in with `{ passcode }` |
 | POST | `/api/session/sign-out` | |

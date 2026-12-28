@@ -2,7 +2,7 @@
 
 This is the main demo video. It shows every feature once, in the order a seller would meet them.
 
-**About the length:** the organisers' emails and public pages don't give one. Five minutes is our plan. If the briefing says 3 minutes or less, use the short cut at the end.
+**About the length:** Kaggle asks for a public demo video and gives no length. We suggest the short cut at the end, about 3 minutes. The full plan is 5 minutes.
 
 ## Set up, once
 
@@ -40,11 +40,11 @@ To start from the first screen again, stop the app and use a new file name, such
 | 6 | 2:10–2:40 | **See the plan**. Tap **Show Gemini's version**. Scroll slowly. Press **Yes, start this plan** | "Our code worked out that a smaller box saves about 38 rupees an order. Gemini wrote the plan. Code checked every number, and a second Gemini model checked the wording. Nothing starts until Kavita says yes to exactly these words." |
 | 7 | 2:40–3:02 | The result screen. Open **Show details** and stop at **Was it the new box, or just December?** | "The sample jumps to December. The box saved 32 rupees an order, and the goal was 30. Half the orders stayed in the old box, so we know it wasn't just the season." |
 | 8 | 3:02–3:40 | The ₹84.00 card → **Write my complaint**. Activity opens and comes back. Read it, then **Yes, file it**. Open **See this dispute in TriageAgent** | "It also found three orders with too much delivery charge. A third agent, TriageAgent, writes the complaint, and MarginLoop checks every amount. It's filed only after her yes, in a practice system. TriageAgent shows the same complaint on its own site." |
-| 9 | 3:40–4:05 | **Problem** → **Change shop**. Pause on the list. Pick **Too many items come back broken** → plan → yes → result | "There are five sample shops, each with a different problem. In this glass shop, the same idea fails. Delivery got cheaper, but more lanterns came back. So MarginLoop says no, it didn't save enough." |
+| 9 | 3:40–4:05 | **Problem** → **Change shop**. Pause on the list. Pick **Too many items come back broken**. Stop at **Orders to check** → plan → yes → result | "There are five sample shops. In this glass shop, all 15 lanterns that came back from far-away orders were broken, so it says: check the padding first. The smaller box makes delivery cheaper, but more lanterns come back. So MarginLoop says no, it didn't save enough." |
 | 10 | 4:05–4:20 | **AA** → **Dark**, then **Green**, then a bigger text size. Cut to the app on your phone | "Dark or light, four colours, bigger text, and it works on a phone." |
 | 11 | 4:20–4:32 | **Use your own sheets**. Pick the two files in `fixtures/upload-samples`. Show the matched columns. Cut to the offline demo's yellow line | "A seller can use their own Excel sheets. And there's a demo that works without internet." |
-| 12 | 4:32–4:52 | Slide 8, then slide 9 | "It runs on Google Cloud Run with four Gemini models. The agents talk over A2A, an open standard. Other AI apps can read our figures over MCP, but they can't approve anything." |
-| 13 | 4:52–5:00 | Slide 13 | "Why did my profit fall, and did my fix work? Now Kavita knows both." |
+| 12 | 4:32–4:52 | Slide 8, then slide 9 | "It runs on Google Cloud Run with six Gemini models. The agents talk over A2A, an open standard. Other AI apps can read our figures over MCP, but they can't approve anything." |
+| 13 | 4:52–5:00 | Slide 14 | "Why did my profit fall, and did my fix work? Now Kavita knows both." |
 
 ## Is everything in it?
 
@@ -59,7 +59,7 @@ To start from the first screen again, stop the app and use a new file name, such
 | Gemini's plan, the two checks, the seller's yes | 6 |
 | Result, and the fair comparison | 7 |
 | TriageAgent's complaint, the filing, its own app | 8 |
-| Five shops, and a fix that fails | 9 |
+| Five shops, orders to check, and a fix that fails | 9 |
 | Dark and light, colours, text size, phone | 10 |
 | Own sheets, demo without internet | 11 |
 | Google Cloud, Gemini models, A2A, MCP | 12 |

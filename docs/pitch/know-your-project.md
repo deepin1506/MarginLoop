@@ -55,7 +55,7 @@ Read this before you present. Part 1 is what you must know, part 2 is the techno
 | Google Gen AI SDK | Google's official library for calling Gemini | Every Gemini call |
 | A2A 1.0 | An open standard for agents to talk to each other | Drilldown and TriageAgent |
 | MCP | An open standard for giving tools to AI apps | Four read-only tools with our figures |
-| Vitest | Runs automated tests | 512 checks |
+| Vitest | Runs automated tests | 523 checks |
 | npm workspaces | Keeps several packages in one repo | `core` (maths), `server` and `web` |
 
 ### On Google Cloud
@@ -134,6 +134,14 @@ Cover the right side and answer in your own words.
 | 13 | What if another agent sends back a wrong amount? | MarginLoop compares it with its own figures and refuses the answer |
 | 14 | Does the complaint reach a real marketplace? | No. It goes to TriageAgent's practice ticket system |
 | 15 | What if the internet drops while filing? | MarginLoop says it isn't sure whether it was filed. The next tap looks it up and doesn't file twice |
+
+### Orders to check
+
+| # | Question | Good answer |
+|---|---|---|
+| 33 | What is Orders to check? | It points to delivery areas where returns rose more than luck would explain, odd refunds, and delivery charged above the rate list. In the lantern shop, national returns went from 2 of 29 orders to 15 of 48, and all 15 came back damaged, so it says to check the padding first |
+| 34 | Is it fraud detection? | No. It finds what is worth checking. The data can't prove who is at fault, so the app never accuses anyone |
+| 35 | Why no risk score? | We tried one. It did worse than the shop's simple average in two of the three shops we could test, so we left it out |
 
 ### The result
 
