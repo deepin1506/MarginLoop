@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   analyzeMargin,
+  checkOrders,
   compareGroups,
   forecastBoxChange,
   loadDataset,
@@ -10,6 +11,7 @@ import {
   type Dataset,
   type GroupComparison,
   type MarginAnalysis,
+  type OrderChecks,
   type PeriodSummary,
   type TrialVerification,
 } from "@marginloop/core";
@@ -26,6 +28,7 @@ export class Engine {
   readonly base: PeriodSummary;
   readonly cur: PeriodSummary;
   readonly forecast: BoxForecast;
+  readonly checks: OrderChecks;
   private trialDs?: Dataset;
   private verification?: TrialVerification;
   private groups?: GroupComparison;
@@ -41,6 +44,7 @@ export class Engine {
     this.base = r.base;
     this.cur = r.cur;
     this.forecast = forecastBoxChange(this.ds, this.cur);
+    this.checks = checkOrders(this.ds, this.base, this.cur);
   }
 
   get trialKey(): string {

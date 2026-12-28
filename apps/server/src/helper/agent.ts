@@ -8,7 +8,7 @@ import type { JsonAsker } from "../llm/quick-gemini";
 import { factsFor, problemsIn, usedIn, type Facts } from "./advice";
 import { noteOf, type ChatMemory } from "./memory";
 import type { SpeechLang } from "./speech";
-import { runTool, stepOf, TOOLS, type AgentShop } from "./tools";
+import { isMostlyDamaged, runTool, stepOf, TOOLS, type AgentShop } from "./tools";
 
 /** What the chat can put under the answer. Each one is a screen or a card the web app already has. */
 export const SHOW = ["none", "problem", "plan", "result", "activity", "helpers", "upload", "complaint", "drilldown"] as const;
@@ -91,6 +91,8 @@ function standing({ ticket, isUpload, drilldown, engine }: AgentShop): string {
   return [
     isUpload ? "The seller is looking at their own uploaded sheets." : `The seller is looking at a sample shop. It sells: ${engine.ds.sku.title}.`,
     ticket ? "They said yes to the plan." : "They haven't said yes to the plan.",
+    // Always told, because Gemini may answer about the smaller box without looking anything up.
+    ...(engine.checks.returnJumps.some(isMostlyDamaged) ? ["Returns jumped in one delivery area, and most of those orders came back damaged. A smaller box leaves less room for padding, so when the smaller box or broken items come up, look up checks and suggest checking the padding first."] : []),
     drilldown.length ? `Drilldown, another AI agent, can look deeper into: ${drilldown.join(", ")}.` : "Drilldown can't be asked now.",
   ].join(" ");
 }

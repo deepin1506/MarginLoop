@@ -8,3 +8,4 @@ export * from "./analyze";
 export * from "./forecast";
 export * from "./verify";
 export * from "./comparison";
+export * from "./checks";

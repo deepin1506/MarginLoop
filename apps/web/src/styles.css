@@ -361,6 +361,15 @@ select, input { min-height: 44px; border: 1px solid var(--baseline); background:
 .fix h2 { margin: 0 0 2px; }
 .fix p { margin: 0; }
 
+.checks .checks-badge { margin: 0; padding: 3px 11px; font-weight: 600; }
+.checks > .plain + .check-flags { margin-top: 12px; }
+.check-flags { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.check-flag { padding: 14px 16px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--warning) 50%, var(--border)); background: rgba(251, 179, 21, 0.12); display: grid; gap: 6px; }
+.check-flag p { margin: 0; max-width: 72ch; }
+.check-flag .link { justify-self: start; }
+.check-orders { padding-top: 2px; }
+.check-orders .mono { white-space: nowrap; }
+
 /* The next step, always in view */
 .next-bar { position: sticky; bottom: 14px; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 14px 24px; margin: 20px 0 24px; padding: 14px 16px 14px 22px; border: 2px solid var(--button); border-radius: 14px; background: var(--surface-1); box-shadow: 0 8px 26px rgba(0, 0, 0, 0.18); }
 .next-bar p { margin: 0; font-size: 1.125rem; font-weight: 650; line-height: 1.3; }
@@ -893,6 +902,7 @@ button .spinner, .file .spinner { margin-right: 8px; }
   .data[role="table"] tr.is-selected, .data[role="table"] tr.flag { margin: 0 -8px; padding: 12px 8px; border-radius: 8px; }
   .data[role="table"] tr.is-selected { background: var(--tint); }
   .data[role="table"] tr.flag { background: rgba(251, 179, 21, 0.12); }
+  .checks table.data tr.flag td { background: none; }
   .data[role="table"] tr td { display: block; padding: 0; border: 0; text-align: left; background: none; }
   .data[role="table"] td.num { white-space: normal; }
   .data[role="table"] td::before { content: attr(data-label); display: block; font-size: 0.84375rem; font-weight: 400; line-height: 1.3; color: var(--text-secondary); }
