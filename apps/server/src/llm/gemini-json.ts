@@ -8,8 +8,8 @@ export const THINKING_LEVELS = ["minimal", "low", "medium", "high"] as const;
 export type Thinking = (typeof THINKING_LEVELS)[number];
 
 export interface GeminiOptions {
-  /** Used when the main model is busy, over its limit or too slow. */
-  backupModel?: string;
+  /** Used in turn when the main model is busy, over its limit or too slow. */
+  backupModel?: string | string[];
   /** Gemini 4 thinks at "high" unless told otherwise, which is slow. Code checks every figure, so "low" is enough. */
   thinking?: Thinking;
   client?: GenerateContentClient;
@@ -37,7 +37,7 @@ export class GeminiJson {
     private readonly opts: GeminiOptions = {},
   ) {
     this.client = opts.client ?? new GoogleGenAI({ apiKey }).models;
-    this.models = [...new Set([model, opts.backupModel].filter((m) => m !== undefined))];
+    this.models = [...new Set([model, ...[opts.backupModel ?? []].flat()])];
   }
 
   async ask(req: JsonRequest): Promise<{ raw: unknown; model: string }> {

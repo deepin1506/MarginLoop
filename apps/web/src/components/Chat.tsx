@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { api, ApiError, messageOf } from "../api";
 import { useDispute } from "../dispute";
 import { useExplain } from "../explain";
-import { followUps, isLookup, isTopic, lookupReply, replyTo, suggestions, type LookupTopic, type Reply, type Shop, type Suggestion, type Topic } from "../helper";
+import { followUps, isClear, isLookup, isTopic, lookupReply, nearestTo, replyTo, suggestions, type LookupTopic, type Reply, type Shop, type Suggestion, type Topic } from "../helper";
 import { inr } from "../format";
 import { currentLang, stop, switchLang, t, tr } from "../i18n";
 import { findTopic } from "../lang/heard";
@@ -26,8 +26,12 @@ interface Turn {
   said: string;
   /** Null while Gemini works out what an unusual question is about. */
   topic: Topic | null;
-  /** Gemini's words, only for advice. MarginLoop's figures go in the blanks. */
+  /** What the agent is doing for this question right now. */
+  doing?: string[];
+  /** Gemini's words. MarginLoop's figures go in the blanks. */
   advice?: Advice;
+  /** Gemini couldn't be asked, so this is the nearest answer without it. */
+  unavailable?: boolean;
   /** Asked by voice, so the answer is read aloud too. */
   aloud?: boolean;
   /** From before a refresh. It's shown again, but nothing is read or asked again. */
@@ -37,7 +41,19 @@ interface Turn {
 interface Advice {
   answer: string;
   values: Record<string, string>;
+  /** What it looked up, in order. */
+  steps?: string[];
+  /** A screen or a card to put under the answer. */
+  show?: string;
+  /** What Drilldown should look into. */
+  dig?: string;
+  /** What the seller may want to ask next. */
+  next?: string[];
+  /** What it will still know next time. */
+  remembered?: string;
 }
+/** The agent's names for the screens. */
+const SCREENS: Record<string, PageId> = { problem: "analyze", plan: "plan", result: "verify", activity: "activity", helpers: "agents" };
 
 const KEPT = 20;
 const KEY = "marginloop.chat";
@@ -54,7 +70,7 @@ const isAdvice = (x: unknown): x is Advice => typeof (x as Advice)?.answer === "
 function savedTurns(): Turn[] {
   try {
     const all = JSON.parse(sessionStorage.getItem(KEY) ?? "[]") as Turn[];
-    return all.filter((x) => typeof x.said === "string" && isTopic(x.topic) && (x.topic !== "advice" || isAdvice(x.advice))).map((x, id) => ({ id, said: x.said, topic: x.topic, advice: x.advice, old: true }));
+    return all.filter((x) => typeof x.said === "string" && isTopic(x.topic) && (x.topic !== "advice" || isAdvice(x.advice))).map((x, id) => ({ id, said: x.said, topic: x.topic, advice: x.advice, unavailable: x.unavailable, old: true }));
   } catch {
     return [];
   }
@@ -62,7 +78,7 @@ function savedTurns(): Turn[] {
 
 function save(turns: Turn[]) {
   try {
-    sessionStorage.setItem(KEY, JSON.stringify(turns.filter((x) => x.topic).slice(-KEPT).map(({ said, topic, advice }) => ({ said, topic, advice }))));
+    sessionStorage.setItem(KEY, JSON.stringify(turns.filter((x) => x.topic).slice(-KEPT).map(({ said, topic, advice, unavailable }) => ({ said, topic, advice, unavailable }))));
   } catch {
     /* it lasts until the chat closes */
   }
@@ -176,9 +192,9 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
     else setAgain((n) => n + 1);
   };
 
-  const settle = (id: number, topic: Topic, open: boolean, aloud: boolean, advice?: Advice) => {
+  const settle = (id: number, topic: Topic, open: boolean, aloud: boolean, advice?: Advice, unavailable?: boolean) => {
     if (topic === "lang:hi" || topic === "lang:en") switchLang(topic === "lang:hi" ? "hi" : "en");
-    change((all) => all.map((x) => (x.id === id ? { ...x, topic, advice } : x)));
+    change((all) => all.map((x) => (x.id === id ? { ...x, topic, advice, unavailable } : x)));
     if (!open) return;
     const reply = replyTo(topic, shop);
     if (!reply.page) return;
@@ -195,21 +211,32 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
     const id = next.current++;
     stopSpeaking();
     wait(aloud ? id : null);
-    const before = latest.current.filter((x) => x.topic).slice(-3).map(({ said, topic }) => ({ said, topic: topic! }));
+    const before = latest.current.filter((x) => x.topic).slice(-6).map(({ said, topic, advice }) => ({ said, topic: topic!, answer: advice?.answer }));
     const found = known ? { topic: known, open: false } : findTopic(said, before.at(-1)?.topic);
+    const clear = found && !found.opinion && (known !== undefined || isClear(said, found.topic, before.at(-1)?.topic));
     change((all) => [...all.slice(1 - KEPT), { id, said, topic: null, aloud }]);
-    if (found && !found.opinion) return settle(id, found.topic, found.open, aloud);
-    const instead = found?.topic ?? "none"; // the nearest figure, when there's no advice to give
+    if (clear) return settle(id, found.topic, found.open, aloud);
+    const instead = found?.topic ?? nearestTo(said); // the nearest figure, when there's no advice to give
+    const nearest = (unavailable?: boolean) => settle(id, instead, found?.open === true && !found.opinion, aloud, undefined, unavailable);
     try {
-      const x = await api.post<{ topic: string; answer?: string; values?: Record<string, string> }>("/api/helper/topic", { question: said, lang: currentLang(), before });
-      const advice = x.topic === "advice" && isAdvice(x) ? { answer: x.answer, values: x.values } : undefined;
+      let x: { topic?: string; unavailable?: boolean } & Partial<Advice> = {};
+      await api.stream("/api/helper/ask", { question: said, lang: currentLang(), before }, ({ step, done }) => {
+        if (typeof step === "string") change((all) => all.map((turn) => (turn.id === id ? { ...turn, doing: [...(turn.doing ?? []), step] } : turn)));
+        if (done) x = done as typeof x;
+      });
+      const { topic: _, ...words } = x;
+      const advice = x.topic === "advice" && isAdvice(words) ? words : undefined;
+      if (advice?.remembered) setLearned((n) => n + 1);
       // An order's number can't come from Gemini, so it's asked for. Advice without words is no answer.
-      settle(id, isTopic(x.topic) && x.topic !== "none" && (x.topic !== "advice" || advice) ? x.topic : instead, false, aloud, advice);
+      if (isTopic(x.topic) && x.topic !== "none" && (x.topic !== "advice" || advice)) settle(id, x.topic, false, aloud, advice);
+      else nearest(x.unavailable);
     } catch {
-      settle(id, instead, false, aloud);
+      nearest();
     }
   };
 
+  /** Goes up by one when the agent remembered something new. */
+  const [learned, setLearned] = useState(0);
   const tap = (topic: Topic, text: string) => void ask(text, false, topic);
 
   return (
@@ -232,6 +259,11 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
         <div className="answer-bubble">
           <p>{t("Hello! Ask me anything about your numbers.")}</p>
           {!turns.length && <Suggestions shop={shop} onPick={tap} />}
+          <Memory learned={learned} onForget={() => {
+            stopSpeaking();
+            wait(null);
+            change(() => []);
+          }} />
         </div>
         {turns.map((turn, i) => (
           <TurnView
@@ -246,6 +278,7 @@ export function Chat({ shop, voice, page, onClose, onUpload, onTicket }: Props) 
               onUpload();
             }}
             onPick={tap}
+            onAsk={(text) => void ask(text)}
             onTicket={onTicket}
             mayTalk={() => waitingFor.current === turn.id}
             onSaid={(topic, stopped) => answered(turn.id, topic, stopped)}
@@ -278,6 +311,7 @@ interface TurnProps {
   onGo: (to: PageId) => void;
   onUpload: () => void;
   onPick: (topic: Topic, text: string) => void;
+  onAsk: (text: string) => void;
   onTicket: (t: Ticket) => void;
   /** False once the seller has asked something else. */
   mayTalk: () => boolean;
@@ -285,7 +319,7 @@ interface TurnProps {
   onSaid: (topic: Topic, stopped: boolean) => void;
 }
 
-function TurnView({ turn, last, shop, page, onGo, onUpload, onPick, onTicket, mayTalk, onSaid }: TurnProps) {
+function TurnView({ turn, last, shop, page, onGo, onUpload, onPick, onAsk, onTicket, mayTalk, onSaid }: TurnProps) {
   const { topic, advice } = turn;
   const checking = topic === "result" && shop.ticket !== null && !shop.isUpload;
   const result = useResult(checking ? shop.ticket : null, onTicket);
@@ -293,13 +327,18 @@ function TurnView({ turn, last, shop, page, onGo, onUpload, onPick, onTicket, ma
   const reply: Reply | null = !topic
     ? null
     : advice
-      ? { lines: [t(advice.answer, advice.values)] }
+      ? { lines: [t(advice.answer, advice.values)], page: SCREENS[advice.show ?? ""], upload: advice.show === "upload" }
       : isLookup(topic)
         ? looked.reply ?? { lines: [] }
         : checking
           ? { ...replyTo(topic, shop), lines: result.lines }
           : replyTo(topic, shop);
-  const lines = reply?.lines ?? [];
+  const own = reply?.lines ?? [];
+  const lines = !turn.unavailable || !own.length
+    ? own
+    : topic === "none"
+      ? [t("Gemini isn't answering right now, so I can't answer that one."), ...(last ? [t("I can still answer these from your own numbers:")] : [])] // the buttons leave once something else is asked
+      : [t("Gemini isn't answering right now. Here is the nearest answer from your own numbers."), ...own];
   const text = lines.join("\n");
   const error = result.error ?? looked.error;
   const toast = useToast();
@@ -325,14 +364,17 @@ function TurnView({ turn, last, shop, page, onGo, onUpload, onPick, onTicket, ma
     <>
       <p className="asked"><span className="sr-only">{t("You asked:")} </span>{turn.said}</p>
       <div className="answer-bubble">
-        {!topic && <p className="waiting" role="status"><Spinner /> {t("Asking Gemini what you mean…")}</p>}
+        {!topic && <Steps done={turn.doing?.slice(0, -1) ?? []} now={turn.doing?.at(-1) ?? "Gemini is thinking about your question."} />}
+        {advice?.steps && advice.steps.length > 0 && <Steps done={advice.steps} />}
         {looked.waiting && <p className="waiting" role="status"><Spinner /> {t("Looking through your orders…")}</p>}
         {checking && !result.lines.length && !result.error && <p className="waiting" role="status"><Spinner /> {t("Checking your payments…")}</p>}
         {error && <p className="badge bad" role="alert">{tr(error)} <button className="link" onClick={result.error ? result.retry : looked.retry}>{t("Try again")}</button></p>}
         {lines.map((line, i) => <p key={i}>{line}</p>)}
-        {advice && <p className="small muted">{t("Gemini wrote this advice, and MarginLoop put in your numbers. You decide.")}</p>}
+        {advice && <p className="small muted">{Object.keys(advice.values).length ? t("Gemini wrote this, and MarginLoop put in your numbers. You decide.") : t("Gemini wrote this. It can be wrong.")}</p>}
+        {advice?.remembered && <p className="badge ok">{t("I'll remember this: {name}", { name: advice.remembered })}</p>}
+        {advice?.show === "drilldown" && advice.dig && !shop.isUpload && <Dig question={advice.dig} auto={!turn.old} />}
         {reply?.orders && last && <Suggestions shop={shop} list={reply.orders.map((id) => ({ topic: `order:${id.toLowerCase().replace(/[^a-z\d]+/g, " ").trim()}` as Topic, text: id }))} onPick={onPick} />}
-        {topic === "complaint" && shop.ticket && !shop.isUpload && <Complain onGo={() => onGo("verify")} />}
+        {(topic === "complaint" || advice?.show === "complaint") && shop.ticket && !shop.isUpload && <Complain onGo={() => onGo("verify")} />}
         {topic && !shop.isUpload && (topic === "why" || topic.startsWith("cost:")) && <Dig question={topic === "why" ? "profit" : topic.slice(5)} auto={topic !== "why" && !turn.old} />}
         {reply?.suggest && last && <Suggestions shop={shop} onPick={onPick} />}
         {lines.length > 0 && (
@@ -343,8 +385,60 @@ function TurnView({ turn, last, shop, page, onGo, onUpload, onPick, onTicket, ma
           </div>
         )}
         {topic && last && lines.length > 0 && <Suggestions shop={shop} list={followUps(topic, shop)} onPick={onPick} />}
+        {last && advice?.next && advice.next.length > 0 && (
+          <div className="chat-suggestions" role="group" aria-label={t("Questions you can ask")}>
+            {advice.next.map((q) => <button key={q} onClick={() => onAsk(q)}>{q}</button>)}
+          </div>
+        )}
       </div>
     </>
+  );
+}
+
+/** What the agent did for this answer, and what it's doing now. */
+function Steps({ done, now }: { done: string[]; now?: string }) {
+  return (
+    <ul className="chat-steps" role={now ? "status" : undefined} aria-label={t("What I did")}>
+      {done.map((step, i) => <li key={i}><span aria-hidden="true">✓</span> {tr(step)}</li>)}
+      {now && <li className="now"><Spinner /> {tr(now)}</li>}
+    </ul>
+  );
+}
+
+interface Remembered {
+  notes: { at: string; text: string }[];
+  asked: number;
+}
+
+/** Everything the agent remembers about this shop, and one button to clear it. */
+function Memory({ learned, onForget }: { learned: number; onForget: () => void }) {
+  const [memory, setMemory] = useState<Remembered | null>(null);
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  useEffect(() => {
+    let here = true;
+    api.get<Remembered>("/api/helper/memory").then((m) => here && setMemory(m), () => {}); // the chat works without it
+    return () => void (here = false);
+  }, [learned]);
+  const forget = async () => {
+    setBusy(true);
+    try {
+      setMemory(await api.post<Remembered>("/api/helper/forget"));
+      onForget();
+      toast.show({ id: "chat", tone: "ok", text: t("Forgotten. We start fresh.") });
+    } catch (e) {
+      toast.show({ id: "chat", tone: "warn", text: tr(messageOf(e)) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!memory || (!memory.notes?.length && !memory.asked)) return null;
+  return (
+    <div className="chat-memory">
+      <b>{memory.notes.length ? t("What I remember about this shop") : t("I remember your last questions here.")}</b>
+      {memory.notes.length > 0 && <ul>{memory.notes.map((n) => <li key={n.at + n.text}>{n.text}</li>)}</ul>}
+      <button className="link" disabled={busy} onClick={() => void forget()}>{t("Forget all of this")}</button>
+    </div>
   );
 }
 

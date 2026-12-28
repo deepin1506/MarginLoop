@@ -31,7 +31,7 @@ The seller can use it in English or Hindi, ask by voice, hear the answers, and s
 | Checks the wording, with a second model | It can flag or send back a draft. It can't approve one |
 | Turns speech into text | The recording isn't kept by MarginLoop |
 | Translates what an AI wrote | Not shown if a number changes |
-| Suggests advice in the chat | It leaves blanks for the numbers, and our code fills them in |
+| Runs the chat as an agent: it chooses what to look up, and answers any question | It can only read. It leaves blanks for the numbers, and our code fills them in |
 
 **Agents.** MarginLoop talks to two separate agents over A2A 1.0. Drilldown gets totals only and explains why a number moved. TriageAgent prepares a complaint, then waits for the seller's yes before it files the ticket in its practice system. MarginLoop checks every number they send back. It also offers its own calculations to other agents over MCP, read-only.
 

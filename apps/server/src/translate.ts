@@ -2,7 +2,7 @@
 // A translation is shown only when every number and code in a sentence is also in its translation, and nothing was added.
 
 import { z } from "zod";
-import type { GeminiJson } from "./llm/gemini-json";
+import type { JsonAsker } from "./llm/quick-gemini";
 import { LlmError } from "./llm/errors";
 
 export const TRANSLATION_LANGUAGES = { hi: "Hindi" } as const;
@@ -103,7 +103,7 @@ const SCHEMA = {
 } as const;
 const Answer = z.object({ translations: z.array(z.string()) });
 
-export function geminiSentences(gemini: GeminiJson, system: string): TranslateSentences {
+export function geminiSentences(gemini: JsonAsker, system: string): TranslateSentences {
   return async (sentences, language) => {
     const { raw } = await gemini.ask({
       system,

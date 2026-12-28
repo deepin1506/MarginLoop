@@ -11,11 +11,13 @@ import { GeminiDrafter } from "./drafter/gemini";
 import { loadPrompt, loadSystemInstruction } from "./drafter/prompt";
 import type { Drafter } from "./drafter/types";
 import { Engine } from "./engine";
+import { geminiAgent } from "./helper/agent";
 import type { HelperDeps } from "./helper/routes";
 import { azureSay } from "./helper/say";
 import { geminiSpeech } from "./helper/speech";
 import { geminiTopic } from "./helper/topics";
 import { GeminiJson, type GeminiOptions } from "./llm/gemini-json";
+import { QuickGemini, type Resting } from "./llm/quick-gemini";
 import { TICKET_MAX_TRIES, TICKET_PER_TRY_MS, type TryLog } from "./llm/retry";
 import { openFirestore } from "./store/firestore";
 import { MemoryStore } from "./store/memory";
@@ -42,7 +44,7 @@ function geminiKey(cfg: Config): string | undefined {
 }
 
 const logTry = (entry: TryLog) => console.log(JSON.stringify({ msg: "gemini call", ...entry }));
-const geminiOptions = (cfg: Config): GeminiOptions => ({ backupModel: cfg.geminiBackupModel || undefined, thinking: cfg.geminiThinking, log: logTry });
+const geminiOptions = (cfg: Config): GeminiOptions => ({ backupModel: cfg.geminiBackupModels, thinking: cfg.geminiThinking, log: logTry });
 
 function makeMapper(cfg: Config): SheetMapper {
   const key = geminiKey(cfg);
@@ -50,10 +52,12 @@ function makeMapper(cfg: Config): SheetMapper {
   return new GeminiMapper(quickGemini(cfg, key), loadPrompt(cfg.promptsDir, "sheet-mapping.system.md"));
 }
 
-/** The other way round from tickets: the backup model was the quick one for columns, and the seller is waiting. */
-function quickGemini(cfg: Config, key: string): GeminiJson {
-  const [first, second] = cfg.geminiBackupModel ? [cfg.geminiBackupModel, cfg.geminiModel] : [cfg.geminiModel];
-  return new GeminiJson(key, first, { ...geminiOptions(cfg), backupModel: second });
+const resting: Resting = new Map();
+/** In a conversation, ten seconds of silence is long. Translating a whole plan may take a little more. */
+const CHAT_PER_TRY_MS = 10_000;
+function quickGemini(cfg: Config, key: string, perTryMs = 20_000): QuickGemini {
+  const models = cfg.quickModels.map((name) => ({ name, gemini: new GeminiJson(key, name, { thinking: cfg.geminiThinking, log: logTry, maxTries: 1, timeoutMs: perTryMs }) }));
+  return new QuickGemini(models, perTryMs, resting);
 }
 
 function makeTranslate(cfg: Config): TranslateSentences | undefined {
@@ -67,8 +71,9 @@ function makeHelper(cfg: Config): HelperDeps {
   if (!key) return { say };
   return {
     say,
-    transcribe: cfg.speechModel ? geminiSpeech(key, cfg.speechModel, { backupModel: cfg.geminiModel, log: logTry }) : undefined,
-    findTopic: geminiTopic(quickGemini(cfg, key), loadPrompt(cfg.promptsDir, "helper-topic.system.md")),
+    transcribe: cfg.speechModel ? geminiSpeech(key, cfg.speechModel, { backupModel: cfg.quickModels[0], log: logTry }) : undefined,
+    agent: geminiAgent(quickGemini(cfg, key, CHAT_PER_TRY_MS), loadPrompt(cfg.promptsDir, "helper-agent.system.md")),
+    findTopic: geminiTopic(quickGemini(cfg, key, CHAT_PER_TRY_MS), loadPrompt(cfg.promptsDir, "helper-topic.system.md")),
   };
 }
 

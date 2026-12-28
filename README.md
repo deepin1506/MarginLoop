@@ -199,10 +199,12 @@ The Hindi was written by an AI. A Hindi speaker should read it before real selle
 
 The **Ask** button is on every screen. A seller can speak, type or tap a ready question, in English, Hindi or a mix, and hear the answer read aloud.
 
-- **The app answers from its own figures** ([`helper.ts`](apps/web/src/helper.ts)). The usual questions are recognised in the browser ([`lang/heard.ts`](apps/web/src/lang/heard.ts)), so they work without Gemini. For other questions, Gemini picks a topic from a fixed list ([`topics.ts`](apps/server/src/helper/topics.ts)).
+- **The app answers from its own figures** ([`helper.ts`](apps/web/src/helper.ts)). The usual questions are recognised in the browser ([`lang/heard.ts`](apps/web/src/lang/heard.ts)), so they work without Gemini. Everything else goes to the agent below.
 - **Detailed questions.** One order by its number, which area or order size keeps the least, which orders lost money, how many came back, and totals for a month. The server adds these up from the orders ([`lookup.ts`](apps/server/src/helper/lookup.ts)).
 - **Follow-up questions.** "Why is that?", "and returns?" or "in which area?" are understood from what was asked just before.
-- **Advice, without invented numbers.** For questions such as "should I raise my price?", Gemini writes a short suggestion with named blanks, such as `{profit_now}`, and MarginLoop fills them in. [`advice.ts`](apps/server/src/helper/advice.ts) turns away an answer that holds a number of its own, a promise, or a claim that it did something. Gemini gets one more try, and then the seller gets the nearest calculated answer instead. The wording and the choice of blank are still Gemini's, so the chat labels it as advice.
+- **An agent answers everything else** ([`agent.ts`](apps/server/src/helper/agent.ts)): mixed questions, worries, unclear ones, and questions that have nothing to do with the shop. Gemini chooses what to look up from a list of read-only lookups ([`tools.ts`](apps/server/src/helper/tools.ts)), sees what came back, and looks again or answers, in at most five steps. Each step shows as it happens. It can ask the seller something back, suggest the next question, open a screen, or bring in Drilldown or TriageAgent.
+- **Free words, fixed facts.** Gemini writes named blanks, such as `{profit_now}`, and MarginLoop fills them in. [`advice.ts`](apps/server/src/helper/advice.ts) turns away an answer that holds a number of its own, a promise, or a claim that it did something. Gemini gets another try. If that fails too, it only picks a topic from a fixed list ([`topics.ts`](apps/server/src/helper/topics.ts)), or the seller gets the nearest calculated answer. The wording and the choice of blank are still Gemini's, so the chat says who wrote it.
+- **It remembers** ([`memory.ts`](apps/server/src/helper/memory.ts)). Up to 12 short facts the seller told it about the shop and the last 8 questions are saved with the shop's plans, so it still knows them after a restart. Everyone with the passcode shares them. The chat shows the facts and has one button to clear everything. For an uploaded sheet they stay in memory only.
 - **The conversation goes on by itself.** One tap starts it. After each answer the helper listens again, until the seller taps **End**, says "stop" or "बस", or turns **Keep talking** off. It also ends after 40 seconds of silence, when the chat closes or the page is hidden, after 15 questions, or after three in a row it couldn't answer.
 - **It always says where it is**: listening, writing down, finding the answer, answering, or stopped and why, with what to do next.
 - **Words appear as they're said**, in Chrome on a computer. Chrome's own speech service, also from Google, writes them down live ([`voice.ts`](apps/web/src/voice.ts)). The question itself still comes from the recording. Chrome's words are used only when the recording can't be read. In other browsers and on phones, the words show once the seller stops talking.
@@ -355,10 +357,11 @@ The receipt is a fingerprint, **not a signature**. The proof is that MarginLoop 
    | Setting | Default | What it does |
    |---|---|---|
    | `GEMINI_MODEL` | `gemini-helium` | Tried first for tickets |
-   | `GEMINI_BACKUP_MODEL` | `gemini-4-hydrogen` | Tried first for matching columns and translating, and next for tickets. Empty turns it off |
+   | `GEMINI_BACKUP_MODEL` | `gemini-4-hydrogen,gemini-3.8-flash` | Tried next for tickets, in this order. Empty turns them off |
+   | `GEMINI_QUICK_MODELS` | `gemini-3.8-flash,gemini-3.5-flash-lite,gemini-4-hydrogen` | For the chat, translating and matching columns. When one is busy, slow or over its limit, it rests and the next one answers ([`quick-gemini.ts`](apps/server/src/llm/quick-gemini.ts)) |
    | `GEMINI_THINKING` | `low` | Gemini 4 thinks at `high` by default, which is slow. Code checks every figure, so `low` is enough |
    | `GEMINI_CRITIC_MODEL` | `gemini-decision-2` | Reads the wording of each draft Gemini writes. Empty turns the second check off |
-   | `GEMINI_SPEECH_MODEL` | `gemini-3.5-transcribe` | Writes down what sellers say. `GEMINI_MODEL` steps in when it can't be used. Empty turns talking off |
+   | `GEMINI_SPEECH_MODEL` | `gemini-3.5-transcribe` | Writes down what sellers say. The first quick model steps in when it can't be used. Empty turns talking off |
    | `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | | Read aloud with a natural voice. Set both or neither |
    | `AZURE_SPEECH_VOICE` | `en-IN-Arjun:DragonHDLatestNeural` | Any Azure voice that speaks both languages |
 3. **Refine the prompt in AI Studio.** Paste [`prompts/ticket-draft.system.md`](prompts/ticket-draft.system.md) as the system instruction. Paste the JSON schema from [`drafter/types.ts`](apps/server/src/drafter/types.ts) (`TICKET_DRAFT_JSON_SCHEMA`) as structured output. Use the evidence JSON from any proposal (`GET /api/proposals/:id` → `evidence`) as the user turn. Iterate, then paste the improved instruction back into the `.md` file. The server loads it at startup.
@@ -377,7 +380,7 @@ Browsers can't wait that long on one request: Safari dropped a live draft after 
 
 | Problem | What happens |
 |---|---|
-| Busy, over its limit or too slow | Up to 6 tries within 3 minutes for a ticket, and 3 within 45 seconds for columns, switching between the main and backup model. A model that never answers is skipped after that. After that, the offline draft stays, or columns are matched by name |
+| Busy, over its limit or too slow | For a ticket, up to 6 tries within 3 minutes, switching between the main and backup models. A model that never answers is skipped after that. Then the offline draft stays. For the chat, translations and columns, each quick model gets one try, and one that fails rests for a while. Then the chat says that Gemini isn't answering and gives the nearest answer from the seller's own figures, and columns are matched by name |
 | Wrong key, wrong model name or a rejected request | Stops at once and says what to fix. No draft |
 | A draft with a number MarginLoop didn't compute, or wording the second check stops | One more try with the problems listed, then `needs_revision` |
 | The second check can't answer | Up to 3 tries within 20 seconds. Then the draft is shown, marked as not checked |
@@ -419,6 +422,9 @@ Requests are about the demo seller unless they carry an `x-dataset-id` header wi
 | POST | `/api/helper/lookup` | `{ topic }`, such as `area:shipping`, `worst` or `order:2610 2` → figures from single orders |
 | POST | `/api/helper/say` | `{ text, lang }` → an MP3, up to 600 characters |
 | POST | `/api/helper/topic` | `{ question, lang, before }` → `{ topic }`, always one from a fixed list. For `advice`, also `{ answer, values }` |
+| POST | `/api/helper/ask` | `{ question, lang, before }` → one JSON object to a line: `{ step }` as each step starts, then `{ done }` with the answer, or with a topic as above |
+| GET | `/api/helper/memory` | What the chat remembers about this shop: `{ on, notes, asked }` |
+| POST | `/api/helper/forget` | Clears it |
 | GET | `/api/activity` | What happened, newest first, at most 200, what's running, and the job cards: `{ entries, working, now, board }`. With `?after=ID`, `entries` is `null` when nothing is newer. With `?have=NAME`, `board` is `null` when it hasn't changed |
 | GET | `/api/agents` | The AI helpers and connected agents, with their last jobs |
 | POST | `/api/agents/check` | Reads each agent's card and tries its key |

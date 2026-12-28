@@ -2,6 +2,7 @@ import type { Firestore } from "@google-cloud/firestore";
 import type { ActivityEntry } from "../activity";
 import type { Dispute } from "../agents/disputes";
 import type { Explanation } from "../agents/explanations";
+import type { ChatMemory } from "../helper/memory";
 import type { Proposal, Store, Ticket } from "./types";
 
 // Firestore-backed store for Cloud Run. Checked by hand against a real database, not by the automated tests.
@@ -23,6 +24,7 @@ function storeIn(db: Firestore, prefix: string, opts: { projectId?: string; data
   const disputes = db.collection(`${prefix}_disputes`);
   const activity = db.collection(`${prefix}_activity`);
   const explanations = db.collection(`${prefix}_explanations`);
+  const memory = db.collection(`${prefix}_memory`).doc("chat");
 
   return {
     kind: `firestore (${opts.projectId ?? "default project"}/${opts.databaseId ?? "(default)"})`,
@@ -68,6 +70,13 @@ function storeIn(db: Firestore, prefix: string, opts: { projectId?: string; data
     },
     async putExplanation(x: Explanation) {
       await explanations.doc(x.explanationId).set(x);
+    },
+    async getMemory() {
+      const snap = await memory.get();
+      return snap.exists ? (snap.data() as ChatMemory) : null;
+    },
+    async putMemory(m: ChatMemory) {
+      await memory.set(m);
     },
     async putActivity(e: ActivityEntry) {
       await activity.doc(e.id).set(e);

@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../../server/src/app";
 import { FakeDrafter } from "../../server/src/drafter/fake";
 import { Engine } from "../../server/src/engine";
+import { REWRITING } from "../../server/src/helper/agent";
+import { stepOf, TOOLS } from "../../server/src/helper/tools";
 import { MemoryStore } from "../../server/src/store/memory";
 import { factsIn } from "../../server/src/translate";
 import { isTranslated, learn, setLang, t, tr } from "../src/i18n";
@@ -176,8 +178,17 @@ it.each([
   "Someone tried a wrong passcode.",
   "You added your own sheets.",
   "Gemini gave advice in the chat, and MarginLoop put in your numbers.",
+  "Gemini looked things up and answered you in the chat. MarginLoop put in your numbers.",
+  "Gemini answered you in the chat.",
+  "Gemini didn't answer a question in the chat. It's busy or over its free limit.",
+  "Gemini is thinking about your question.",
   "The Gemini usage limit was reached. The columns below were matched by name instead, so check them closely.",
 ])("knows a message the sample shop never shows: %s", (text) => expectHindi(text, 1));
+
+it("translates every step the agent shows in the chat", () => {
+  const steps = [REWRITING, ...Object.keys(TOOLS).map(stepOf)];
+  expect([...new Set(steps)].filter((x) => !isTranslated(x))).toEqual([]);
+});
 
 it("translates every step the Activity cards can show", () => {
   const source = readFileSync(join(import.meta.dirname, "../../server/src/jobs.ts"), "utf8");

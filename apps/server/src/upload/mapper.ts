@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { LlmError } from "../llm/errors";
-import type { GeminiJson } from "../llm/gemini-json";
+import type { JsonAsker } from "../llm/quick-gemini";
 import {
   CONDITION_VALUES, emptyMapping, emptyValueMaps, FIELD_KEYS, FIELDS, STATUS_VALUES, ZONE_VALUES,
   type FieldKey, type Mapping, type ValueMaps,
@@ -77,7 +77,7 @@ export class GeminiMapper implements SheetMapper {
   private readonly names = new NameMapper();
 
   constructor(
-    private readonly gemini: GeminiJson,
+    private readonly gemini: JsonAsker,
     private readonly system: string,
   ) {}
 
