@@ -33,6 +33,9 @@ export const currentDataset = {
   set: (id: string | null) => (id ? sessionStorage.setItem(DATASET_KEY, id) : sessionStorage.removeItem(DATASET_KEY)),
 };
 
+/** Everything this tab remembers about the last visitor: the shop, the draft and the chat. */
+export const forgetVisit = () => sessionStorage.clear();
+
 interface SavedDraft {
   proposalId: string;
   /** Gemini's version, while it's being written or waiting to be read. */

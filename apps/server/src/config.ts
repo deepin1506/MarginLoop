@@ -28,6 +28,8 @@ export interface Config {
   azureVoice?: AzureVoice;
   mcp: { allowedHosts: string[]; apiKey?: string };
   passcode?: string;
+  /** Shows "Try the demo" on the sign-in screen. Each visitor gets a separate copy of the sample shops. */
+  guestDemo: boolean;
   /** The agent that prepares disputes. Off unless both are set. */
   triageAgent?: { url: string; key: string };
   /** Saved answers from the AI helpers, for showing the app without internet. No key is used then. */
@@ -91,6 +93,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     // What visitors type to open the web app. Unset means open, which is only allowed off Cloud Run.
     passcode,
+    guestDemo: env.GUEST_DEMO === "1",
     demoFile: demo ? join(root, "demo", "saved-answers.json") : undefined,
     // Each key is the other agent's own: TriageAgent's API_KEY, Drilldown's A2A_API_KEY. From Secret Manager on Cloud Run.
     triageAgent: agent("TRIAGE_AGENT"),

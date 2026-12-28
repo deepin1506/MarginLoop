@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { api, messageOf, SIGNED_OUT_EVENT } from "../api";
+import { api, forgetVisit, messageOf, SIGNED_OUT_EVENT } from "../api";
 import { t, tr } from "../i18n";
 import { LanguagePicker } from "./language";
 import { BusyButton, Spinner, useSlow, WAKING } from "./loading";
@@ -13,13 +13,15 @@ export const useSignOut = () => useContext(SignOutContext);
 interface Session {
   required: boolean;
   signedIn: boolean;
+  /** Anyone may try the sample shops, without the passcode. */
+  demo?: boolean;
 }
 
 /** Shows the app once the visitor is signed in. When the server has no passcode, it shows it straight away. */
 export function SignInGate({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [passcode, setPasscode] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"passcode" | "demo" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const slow = useSlow(4_000);
   const toast = useToast();
@@ -40,7 +42,7 @@ export function SignInGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onSignedOut = () => {
-      setSession({ required: true, signedIn: false });
+      setSession((s) => ({ ...s, required: true, signedIn: false }));
       setError("Your session ended. Sign in again to carry on.");
     };
     window.addEventListener(SIGNED_OUT_EVENT, onSignedOut);
@@ -49,7 +51,7 @@ export function SignInGate({ children }: { children: ReactNode }) {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setBusy(true);
+    setBusy("passcode");
     setError(null);
     try {
       setSession(await api.post<Session>("/api/session", { passcode }));
@@ -57,7 +59,23 @@ export function SignInGate({ children }: { children: ReactNode }) {
     } catch (err) {
       setError(messageOf(err));
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  };
+
+  /** One press, no passcode. The visitor gets a fresh copy of the sample shops, so nothing old may show. */
+  const tryDemo = async () => {
+    setBusy("demo");
+    setError(null);
+    try {
+      const next = await api.post<Session>("/api/session/demo");
+      forgetVisit();
+      history.replaceState(null, "", location.pathname);
+      setSession(next);
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -94,10 +112,17 @@ export function SignInGate({ children }: { children: ReactNode }) {
         <form className="card" onSubmit={submit}>
           <div className="sign-in-top"><Brand /><LanguagePicker /></div>
           <h1>{t("See why your profit per order fell, and whether your fix worked.")}</h1>
+          {session.demo && (
+            <>
+              <BusyButton type="button" className="primary" busy={busy === "demo"} busyLabel={t("Opening the demo…")} disabled={busy !== null} onClick={tryDemo}>{t("Try the demo")}</BusyButton>
+              <p className="muted small">{t("No passcode needed. You get your own copy of the sample shops, so press anything you like.")}</p>
+              <p className="sign-in-or" aria-hidden="true"><span>{t("or")}</span></p>
+            </>
+          )}
           <label htmlFor="passcode">{t("Passcode")}</label>
-          <input id="passcode" type="password" autoComplete="current-password" autoFocus required value={passcode} onChange={(e) => setPasscode(e.target.value)} />
+          <input id="passcode" type="password" autoComplete="current-password" autoFocus={!session.demo} required value={passcode} onChange={(e) => setPasscode(e.target.value)} />
           {error && <p className="badge bad" role="alert">{tr(error)}</p>}
-          <BusyButton className="primary" busy={busy} busyLabel={t("Signing in…")} disabled={!passcode.trim()}>{t("Sign in")}</BusyButton>
+          <BusyButton className={session.demo ? "" : "primary"} busy={busy === "passcode"} busyLabel={t("Signing in…")} disabled={!passcode.trim() || busy !== null}>{t("Sign in")}</BusyButton>
         </form>
       </main>
     );

@@ -8,10 +8,12 @@ Copy each part into the matching box on Kaggle. Everything below **Project descr
 | Subtitle | Why did my profit fall, and did my fix work? Answers for small Indian sellers, in Hindi or English |
 | Track | Main Track |
 | Public GitHub repo | https://github.com/deepin1506/MarginLoop |
-| Public project link | https://marginloop-230808414132.asia-south1.run.app |
+| Public project link | https://marginloop-230808414132.asia-south1.run.app (judges press **Try the demo**) |
 | Public video | Your YouTube link |
 
 ## Project description
+
+**Try it:** open the project link and press **Try the demo**. No passcode needed, and every visitor gets their own copy of the sample shops.
 
 ### The problem
 
@@ -57,7 +59,7 @@ MarginLoop checks the numbers that both send back. The seller can watch each ste
 - **App:** React 19 and Vite, made for phones first
 - **Server:** one TypeScript service on Node.js 22 and Fastify, with the Google Gen AI SDK
 - **Google Cloud:** Cloud Run in Mumbai, Firestore for saved plans, Secret Manager for keys
-- **Tests:** 523 automated checks. They never call the real Gemini, so they give the same answer every time
+- **Tests:** 534 automated checks. They never call the real Gemini, so they give the same answer every time
 
 ### What was hard
 
@@ -84,7 +86,7 @@ In the lantern shop, the same idea fails. Delivery got cheaper, but more lantern
 
 ### How we built it
 
-We started MarginLoop on 24 December 2026 and added Orders to check at the event on 28 December. Drilldown and TriageAgent are our earlier projects, and their A2A connections are new. We used AI coding tools, Claude Code and Google Antigravity.
+We started MarginLoop on 24 December 2026 and added Orders to check and the demo button during the event on 28 December. Drilldown and TriageAgent are our earlier projects, and their A2A connections are new. We used AI coding tools, Claude Code and Google Antigravity.
 
 ### What's next
 

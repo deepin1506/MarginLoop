@@ -55,7 +55,7 @@ Read this before you present. Part 1 is what you must know, part 2 is the techno
 | Google Gen AI SDK | Google's official library for calling Gemini | Every Gemini call |
 | A2A 1.0 | An open standard for agents to talk to each other | Drilldown and TriageAgent |
 | MCP | An open standard for giving tools to AI apps | Four read-only tools with our figures |
-| Vitest | Runs automated tests | 523 checks |
+| Vitest | Runs automated tests | 534 checks |
 | npm workspaces | Keeps several packages in one repo | `core` (maths), `server` and `web` |
 
 ### On Google Cloud
@@ -160,7 +160,7 @@ Cover the right side and answer in your own words.
 | 21 | Did you use AI to write the code? | Yes. Say so openly, then explain what you decided: the problem, the rule that code does the maths, and the seller's yes |
 | 22 | What does it cost to run? | Close to nothing. It sleeps when nobody visits, runs at most one copy and has a monthly spending cap |
 | 23 | Is a seller's sheet private? | An uploaded sheet isn't saved, and its orders never go to TriageAgent. Gemini sees column names and a few sample values, to match the columns |
-| 24 | What doesn't work yet? | No real marketplace is connected, no real seller has tried it, one shared passcode instead of accounts, and a Hindi speaker should check the Hindi |
+| 24 | What doesn't work yet? | No real marketplace is connected, no real seller has tried it, one shared passcode and a demo button instead of accounts, and a Hindi speaker should check the Hindi |
 | 25 | What comes next? | Try it with real sellers, add more Indian languages, and connect to marketplaces |
 
 ### The agent in the chat
