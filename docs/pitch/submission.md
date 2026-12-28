@@ -2,6 +2,10 @@
 
 **Track:** Open Innovation / AI for India
 
+## Title and subtitle
+
+**MarginLoop**: why did my profit fall, and did my fix work?
+
 ## One line
 
 MarginLoop tells a small Indian seller why their profit per order fell, and whether the change they tried really helped, in English or Hindi, by touch or by voice.
@@ -21,6 +25,8 @@ Small marketplace sellers in India see their sales go up and their profit go dow
 3. **Your OK.** Nothing is saved until the seller says yes to the exact words on the screen.
 4. **Result.** Only orders that have been paid for count. Half the orders stay in the old box over the same dates, so the season can't take the credit.
 
+**Orders to check** also points to delivery areas where returns rose more than luck would explain, odd refunds, and delivery charged above the rate list. In our sample lantern shop, national returns went from 2 of 29 orders to 15 of 48, and all 15 came back damaged, so it says to check the padding before trying a smaller box. It says what is worth checking and never accuses anyone.
+
 The seller can use it in English or Hindi, ask by voice, hear the answers, and see everything that happened on the Activity screen, which opens by itself while an agent works. They can also pick a light or dark screen, a colour and a text size.
 
 **How we use Gemini**
@@ -39,7 +45,7 @@ The seller can use it in English or Hindi, ask by voice, hear the answers, and s
 
 **Five sample shops.** Each has a different problem: mixed costs, breakage, a discount that is too big, dearer delivery, and a good month. In one of them the smaller box does not work, and the app says so.
 
-**Built with.** TypeScript, Node.js 22, React 19, Vite 7, Fastify 5, zod, the Google Gen AI SDK with four Gemini models (`gemini-helium`, `gemini-4-hydrogen`, `gemini-decision-2`, `gemini-3.5-transcribe`), Cloud Run, Firestore, Secret Manager, A2A 1.0, MCP and Vitest. The device's own voice reads aloud. Azure Speech is optional.
+**Built with.** TypeScript, Node.js 22, React 19, Vite 7, Fastify 5, zod, the Google Gen AI SDK with six Gemini models (`gemini-helium`, `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`, `gemini-decision-2`, `gemini-3.5-transcribe`), Cloud Run, Firestore, Secret Manager, A2A 1.0, MCP and Vitest. The device's own voice reads aloud. Azure Speech is optional.
 
 **What was new in this sprint.** All of MarginLoop, and the A2A connections. Drilldown and TriageAgent existed before the sprint, and gained an A2A door during it.
 

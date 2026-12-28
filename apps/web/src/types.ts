@@ -2,15 +2,22 @@
 import type { ComponentKey, DimensionKey } from "@marginloop/core";
 
 export type {
+  AreaCheck,
   BoxForecast,
+  CheckLimits,
   ComponentKey,
   DimensionBreakdown,
   DimensionKey,
   GroupComparison,
   MarginAnalysis,
+  OrderChecks,
+  PayoutCode,
+  PayoutFlag,
+  ReturnJump,
   SourceOrderRow,
   TrialVerification,
   Waterfall,
+  Zone,
 } from "@marginloop/core";
 
 export interface AllowedFigure {

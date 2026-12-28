@@ -200,6 +200,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // 1. Analyze the margin drop.
   app.get("/api/analysis", async (req) => dataset(req).engine.analysis);
+  app.get("/api/checks", async (req) => dataset(req).engine.checks);
 
   app.get<{ Querystring: { component?: string; period?: string; dimension?: string; segment?: string } }>(
     "/api/analysis/orders",

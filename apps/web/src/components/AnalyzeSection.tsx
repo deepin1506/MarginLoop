@@ -6,6 +6,7 @@ import { count, inr, inrSigned, pct } from "../format";
 import { stop, t, tr } from "../i18n";
 import type { BoxForecast, ComponentKey, DimensionKey, MarginAnalysis, SourceOrderRow, Ticket } from "../types";
 import { COMPONENT_WORDS } from "../words";
+import { ChecksCard } from "./ChecksCard";
 import { ExplainCard } from "./ExplainCard";
 import { Term } from "./Help";
 import { say } from "./language";
@@ -97,6 +98,13 @@ export function AnalyzeSection({ analysis: a, forecast: f, ticket, isUpload, chi
           </p>
         </div>
       </section>
+
+      <ChecksCard
+        shopKey={`${a.seller.sellerId}:${a.baseline.id}:${a.current.id}`}
+        beforeLabel={a.baseline.label}
+        nowLabel={a.current.label}
+        suggestingSmallerBox={worthTrying && !ticket}
+      />
 
       {!isUpload && (
         <ExplainCard

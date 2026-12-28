@@ -2,7 +2,7 @@
 // Each one only reads. The figures come back as named blanks, so Gemini can use them without ever writing a number.
 // There is deliberately nothing here that approves, sends, starts or changes anything.
 
-import { COMPONENTS, type ComponentKey } from "@marginloop/core";
+import { COMPONENTS, type ComponentKey, type ReturnJump } from "@marginloop/core";
 import type { DisputeState } from "../agents/disputes";
 import type { Engine } from "../engine";
 import type { Ticket } from "../store/types";
@@ -29,6 +29,7 @@ export interface Looked {
 const KEYS = COMPONENTS.map((c) => c.key);
 const SPLITS = ["profit", "shipping", "returns"];
 const pct = (n: number) => `${Math.round(n * 100)}%`;
+const inrWhole = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 /** Every lookup, and what it tells. Gemini gets this list. */
@@ -39,6 +40,7 @@ export const TOOLS: Record<string, string> = {
   ...Object.fromEntries(SPLITS.map((k) => [`size:${k}`, `${k === "profit" ? "profit" : NAMES[k]} on one-piece orders and on bigger orders`])),
   ...Object.fromEntries(["profit", ...KEYS].map((k) => [`total:${k}`, `${k === "profit" ? "profit" : NAMES[k]} added up for each whole month`])),
   returned: "how many orders came back, how many were damaged, and what that cost",
+  checks: "orders or delivery areas worth checking first: jumps in returns by area, and unusual refunds or delivery charges",
   worst: "the orders that lost the most money, and why",
   order: "one order. Put its number, as the seller said it, in order_number",
   plan: "the change MarginLoop suggests, what it could save, and whether the seller said yes to it",
@@ -56,6 +58,7 @@ export function stepOf(tool: string): string {
     case "size": return "Comparing small and big orders";
     case "total": return "Adding up each month";
     case "returned": return "Counting the orders that came back";
+    case "checks": return "Checking which orders deserve a look";
     case "worst": return "Finding the orders that lost money";
     case "order": return "Finding that order";
     case "plan": return "Reading the plan";
@@ -76,6 +79,9 @@ function aboutOrder(o: OrderFact, name: string, facts: Facts): string {
   return `{${name}}: ${where}${state} Its biggest costs, largest first: ${o.costs.map((c) => NAMES[c.key]).join(", ") || "none"}.`;
 }
 
+/** Most of the orders behind this jump in returns came back damaged. */
+export const isMostlyDamaged = (j: ReturnJump) => j.nowDamaged * 2 > j.nowReturned;
+
 /** Runs one lookup. Null when there is no such lookup. */
 export function runTool(tool: string, orderNumber: string, shop: AgentShop): Looked | null {
   if (!Object.hasOwn(TOOLS, tool)) return null;
@@ -85,11 +91,76 @@ export function runTool(tool: string, orderNumber: string, shop: AgentShop): Loo
   const add = (key: string, about: string, value: string) => void (facts[key] = { about, value });
   const [kind, of = ""] = tool.split(":");
 
+  const addJumpNow = (j: ReturnJump) => {
+    const where = AREAS[j.zone] ?? j.zone;
+    const k = `jump_${j.zone}`;
+    add(`${k}_now_returned`, `returned orders sent ${where}, later month`, count(j.nowReturned));
+    add(`${k}_now_orders`, `paid orders sent ${where}, later month`, count(j.nowPaid));
+    add(`${k}_damaged`, `returned orders sent ${where} that came back damaged, later month`, count(j.nowDamaged));
+    const damagedCount = j.nowDamaged === j.nowReturned ? `all {${k}_damaged}` : `{${k}_damaged}`;
+    return { where, k, damagedCount };
+  };
+
   if (kind === "reasons") {
     const moved = a.drivers.filter((d) => Math.abs(d.delta) >= 0.005);
     for (const d of moved) add(`reason_${d.key}`, `the change in ${NAMES[d.key]} made the profit on each order ${d.delta < 0 ? "LOWER" : "HIGHER"} by this`, inr(Math.abs(d.delta)));
     const down = moved.filter((d) => d.delta < 0).map((d) => NAMES[d.key]);
     return { facts, say: down.length ? `What hurt the profit, the biggest first: ${down.join(", ")}.` : "Nothing lowered the profit." };
+  }
+
+  if (kind === "checks") {
+    const c = engine.checks;
+    const suggestingSmallerBox = f.eligibleOrders >= 3 && f.target.minSavingsPerOrder >= 1 && !shop.ticket;
+    const parts: string[] = [];
+    if (!c.returnsComparable) {
+      add("min_area_orders", "paid orders needed in an area in both months before returns can be compared", count(c.limits.minPaidOrders));
+      parts.push("There are too few paid orders in each area to compare returns yet; an area needs at least {min_area_orders} in both months.");
+    }
+    for (const j of c.returnJumps) {
+      const { where, k, damagedCount } = addJumpNow(j);
+      add(`${k}_before_returned`, `returned orders sent ${where}, earlier month`, count(j.beforeReturned));
+      add(`${k}_before_orders`, `paid orders sent ${where}, earlier month`, count(j.beforePaid));
+      add(`${k}_extra_cost`, `estimated extra return cost from the jump in orders sent ${where}, rounded to whole rupees`, inrWhole.format(j.extraCost));
+      j.orderIds.slice(0, 3).forEach((id, i) => add(`${k}_order_${"abc"[i]}`, `a costly returned order sent ${where}`, id));
+      const next = isMostlyDamaged(j)
+        ? suggestingSmallerBox
+          ? "Most came back damaged. Suggest checking the padding before trying a smaller box."
+          : "Most came back damaged, so suggest checking the packing."
+        : "Suggest checking the return reasons and product details on those orders.";
+      parts.push(`Returns on orders sent ${where} jumped from {${k}_before_returned} of {${k}_before_orders} to {${k}_now_returned} of {${k}_now_orders}, with ${damagedCount} damaged and about {${k}_extra_cost} in estimated extra cost. ${next}`);
+    }
+    if (c.payouts.length) {
+      const flaggedOrderCount = new Set(c.payouts.map((p) => p.orderId)).size;
+      add("payout_flags", "different later-month orders with a refund or delivery charge worth checking", count(flaggedOrderCount));
+      add("payout_flags_total", "total extra amount across those flagged payouts", inr(c.payouts.reduce((s, p) => s + p.amount, 0)));
+      const PAYOUT_NOTE = {
+        refund_on_delivered: "marked delivered with a refund",
+        refund_above_sale: "refund above the sale amount",
+        delivery_overcharged: "delivery fee above the rate list",
+      } as const;
+      c.payouts.slice(0, 3).forEach((p, i) => {
+        const tag = `payout_${"abc"[i]}`;
+        add(tag, `an order worth checking (${PAYOUT_NOTE[p.code]})`, p.orderId);
+        add(`${tag}_amount`, `amount worth checking on that order (${PAYOUT_NOTE[p.code]})`, inr(p.amount));
+      });
+      parts.push(`{payout_flags} ${flaggedOrderCount === 1 ? "order" : "orders"} in the later month ${flaggedOrderCount === 1 ? "has" : "have"} a payout or charge worth checking, {payout_flags_total} in all.`);
+    } else if (!c.returnsComparable) {
+      parts.push("Payouts in the later month look fine.");
+    }
+    if (c.returnsComparable && !c.returnJumps.length && !c.payouts.length) {
+      const biggest = [...c.areas].sort((x, y) => y.now.paidOrders - x.now.paidOrders || y.before.paidOrders - x.before.paidOrders)[0];
+      if (biggest) {
+        const where = AREAS[biggest.zone] ?? biggest.zone;
+        add("biggest_area_returned", `returned orders sent ${where}, later month`, count(biggest.now.returned));
+        add("biggest_area_orders", `paid orders sent ${where}, later month`, count(biggest.now.paidOrders));
+        parts.push(`Nothing unusual stands out in returns by area or in payouts; in the biggest area (orders sent ${where}), {biggest_area_returned} of {biggest_area_orders} paid orders came back.`);
+      } else {
+        parts.push("Nothing unusual stands out in returns by area or in payouts.");
+      }
+    }
+    parts.push("A jump is worth checking and isn't proof of a cause.");
+    if (!c.ratesChecked) parts.push("Delivery charges weren't checked because MarginLoop doesn't have the seller's rate list.");
+    return { facts, say: parts.join(" ") };
   }
 
   if (kind === "cost") {
@@ -124,7 +195,16 @@ export function runTool(tool: string, orderNumber: string, shop: AgentShop): Loo
     add("plan_orders", "one-piece orders last month that fit the smaller box", count(f.eligibleOrders));
     add("plan_month_saving", "what the smaller box would have saved on all of those together", inr(f.periodSavings));
     add("plan_goal", "the goal: the least it must save on each order to count as working", inr(f.target.minSavingsPerOrder));
-    return { facts, say: `The plan: send one-piece orders in a smaller box, as a two-week test. ${shop.ticket ? "The seller already said yes to it." : "The seller hasn't said yes yet. Only they can, with the button on the plan screen."}` };
+    let say = `The plan: send one-piece orders in a smaller box, as a two-week test. ${shop.ticket ? "The seller already said yes to it." : "The seller hasn't said yes yet. Only they can, with the button on the plan screen."}`;
+    const damagedJump = engine.checks.returnJumps.find(isMostlyDamaged);
+    if (damagedJump) {
+      const { where, k, damagedCount } = addJumpNow(damagedJump);
+      const step = shop.ticket
+        ? "Suggest checking the padding on the test orders."
+        : "Suggest checking the padding before trying the smaller box, because a smaller box leaves less room for padding.";
+      say += ` Many orders sent ${where} came back damaged: {${k}_now_returned} of {${k}_now_orders} paid orders came back, ${damagedCount} damaged. ${step} It's worth checking, not proof that the box is the cause.`;
+    }
+    return { facts, say };
   }
 
   if (kind === "result") {
