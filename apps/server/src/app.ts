@@ -14,6 +14,7 @@ import { DraftJobs, MAX_WAIT_MS } from "./draft-jobs";
 import { FakeDrafter } from "./drafter/fake";
 import type { Drafter, TicketDraft } from "./drafter/types";
 import type { Engine } from "./engine";
+import { Guests } from "./guests";
 import { ShopMemory } from "./helper/memory";
 import { HEAR_ROUTE, registerHelper, type HelperDeps } from "./helper/routes";
 import type { AgentShop } from "./helper/tools";
@@ -83,6 +84,8 @@ interface Shop extends Dataset {
   memory: ShopMemory;
 }
 const SHOP = "shop-";
+/** An upload has no other agents. */
+const asShop = (d: Dataset): Shop | undefined => ("disputes" in d ? (d as Shop) : undefined);
 
 const COMPONENT_KEYS = COMPONENTS.map((c) => c.key) as string[];
 
@@ -112,10 +115,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const workflow = new Workflow(engine, store, by.drafter, deps.now, by.critic);
     return { id, engine, workflow, told: [], notes: [], files: [], activity, disputes, explanations, hasAgents: !deps.saved || by.saved !== undefined, memory: new ShopMemory(store, deps.now) };
   };
-  const demo = openShop("demo", engine, deps.store, deps);
   // What the AI helpers said was saved for the first shop only, so without internet the others do without them.
   const helpers = deps.saved ? { drafter: new FakeDrafter() } : deps;
-  const shops = new Map([demo, ...(deps.shops ?? []).map((x) => openShop(`${SHOP}${x.id}`, x.engine, x.store, helpers))].map((x) => [x.id, x]));
+  const openShops = (storeFor: (own: Store) => Store) =>
+    new Map([openShop("demo", engine, storeFor(deps.store), deps), ...(deps.shops ?? []).map((x) => openShop(`${SHOP}${x.id}`, x.engine, storeFor(x.store), helpers))].map((x) => [x.id, x]));
+  const shops = openShops((own) => own);
+  const demo = shops.get("demo")!;
+  const guests = new Guests(() => openShops(() => new MemoryStore()), deps.now);
   const { activity } = demo; // also holds what belongs to no shop, such as signing in
   const roster = new Roster({ triageagent: deps.triageAgent, drilldown: deps.drilldown }, deps.critic, deps.now);
   const translations = new Translations(deps.translate, (err) => app.log.error(err));
@@ -137,17 +143,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return p;
   };
 
+  /** The sample shops of whoever is asking. A guest has a copy that nobody else sees. */
+  const shopsOf = (req: FastifyRequest): Map<string, Shop> => {
+    const guest = guestOf(req);
+    return guest ? guests.room(guest) : shops;
+  };
   /** The demo seller, or the upload named in the request. In a header, so the ID stays out of URLs and logs. */
   const dataset = (req: FastifyRequest): Dataset => {
     const id = req.headers["x-dataset-id"];
-    if (id === undefined) return demo;
+    const shops = shopsOf(req);
+    if (id === undefined) return shops.get("demo")!;
     const found = typeof id === "string" ? (shops.get(id) ?? uploads.get(id)) : undefined;
     if (!found) throw new HttpError(410, "That upload is no longer available. Upload your sheets again.");
     return found;
   };
 
   /** The sample shop in the request, or undefined for an upload. */
-  const shopOf = (req: FastifyRequest): Shop | undefined => shops.get(dataset(req).id);
+  const shopOf = (req: FastifyRequest): Shop | undefined => asShop(dataset(req));
   const sampleOnly = (req: FastifyRequest, what = "Disputes work"): Shop => {
     const shop = shopOf(req);
     if (!shop) throw new HttpError(409, `${what} only with the demo seller's sample orders.`);
@@ -169,16 +181,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   // Must come before the routes: every /api route after this needs a signed-in visitor.
-  registerAuth(app, {
+  const { guestOf } = registerAuth(app, {
     ...deps.auth,
     onTry: (ok) => void activity.add(ok ? { who: "seller", tone: "note", text: "Someone signed in with the passcode." } : { who: "seller", tone: "problem", text: "Someone tried a wrong passcode." }),
+  });
+  app.addHook("preHandler", async (req) => {
+    const guest = guestOf(req);
+    if (guest) guests.spend(guest, req.method, req.routeOptions.url ?? "", req.body);
   });
 
   app.get("/api/health", async (req) => ({
     ok: true,
     store: deps.store.kind,
     // Who writes the plans of this shop. Works for anyone who asks, so a health check never fails over a missing upload.
-    drafter: (shops.get(String(req.headers["x-dataset-id"])) ?? demo).workflow.drafterInfo,
+    drafter: (shopsOf(req).get(String(req.headers["x-dataset-id"])) ?? demo).workflow.drafterInfo,
     seller: engine.ds.seller.name,
     voice: deps.helper?.transcribe !== undefined,
     naturalVoice: deps.helper?.say !== undefined,
@@ -186,8 +202,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }));
 
   app.get("/api/dataset", async (req) => {
-    const { id, told, notes, files } = dataset(req);
-    return { kind: shops.has(id) ? "demo" : "upload", told, notes, files };
+    const d = dataset(req);
+    return { kind: asShop(d) ? "demo" : "upload", told: d.told, notes: d.notes, files: d.files };
   });
   // The sample shops to choose from, the first one first.
   app.get("/api/shops", async () => ({
@@ -229,13 +245,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<{ Body: { offline?: boolean } | null }>("/api/proposals", async (req, reply) =>
     reply.status(201).send(await draft(dataset(req), { offline: req.body?.offline === true })),
   );
+  // Every guest has a shop called "demo", so a draft belongs to the visitor as well.
+  const draftsOf = (req: FastifyRequest) => `${guestOf(req) ?? ""}/${dataset(req).id}`;
   // The same draft for browsers, which can't hold one request open as long as Gemini may need.
   app.post("/api/drafts", async (req, reply) => {
     const d = dataset(req);
-    return reply.status(202).send(drafts.start(d.id, () => draft(d)));
+    return reply.status(202).send(drafts.start(draftsOf(req), () => draft(d)));
   });
   app.get<{ Params: { id: string }; Querystring: { waitMs?: string } }>("/api/drafts/:id", async (req) =>
-    drafts.wait(dataset(req).id, req.params.id, Number(req.query.waitMs ?? MAX_WAIT_MS) || 0),
+    drafts.wait(draftsOf(req), req.params.id, Number(req.query.waitMs ?? MAX_WAIT_MS) || 0),
   );
   app.get<{ Params: { id: string } }>("/api/proposals/:id", async (req) => dataset(req).workflow.getProposal(req.params.id));
   app.post<{ Params: { id: string }; Body: { draftHash?: string; approvedBy?: string } }>(
@@ -264,7 +282,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<{ Params: { id: string } }>("/api/tickets/:id/verify", async (req) => {
     const d = dataset(req);
     // An upload has no later sheet yet, and must never be checked against the demo's trial.
-    if (!shops.has(d.id)) throw new HttpError(409, "Verify isn't available for uploaded sheets yet.");
+    if (!asShop(d)) throw new HttpError(409, "Verify isn't available for uploaded sheets yet.");
     const before = await d.workflow.getTicket(req.params.id);
     const res = await d.workflow.verifyTicket(req.params.id);
     // Opening the result screen checks again. Only a new answer is news.
@@ -323,14 +341,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // What is remembered about an upload is kept beside it, and is gone when it is.
   const uploadMemory = new WeakMap<Dataset, ShopMemory>();
   const memoryOf = (d: Dataset): ShopMemory => {
-    const known = shops.get(d.id)?.memory ?? uploadMemory.get(d);
+    const known = asShop(d)?.memory ?? uploadMemory.get(d);
     if (known) return known;
     const made = new ShopMemory(new MemoryStore(), deps.now);
     uploadMemory.set(d, made);
     return made;
   };
   const readable = async (d: Dataset): Promise<AgentShop> => {
-    const shop = shops.get(d.id);
+    const shop = asShop(d);
     const ticket = (await d.workflow.listTickets())[0] ?? null;
     if (!shop) return { engine: d.engine, isUpload: true, ticket, complaint: null, drilldown: [] };
     const explain = await shop.explanations.view();
@@ -355,7 +373,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // 9. What happened, when, and who did it.
   // The page asks every few seconds, so it names the newest line it has. Without a newer one, only what's running is sent.
   const working = (d: Dataset): Working[] => {
-    const shop = shops.get(d.id);
+    const shop = asShop(d);
     if (!shop) return d.activity.working();
     const { disputes, explanations } = shop;
     const since = (at: string) => Math.max(0, (deps.now?.() ?? new Date()).getTime() - Date.parse(at));
@@ -370,7 +388,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const d = dataset(req);
     const entries = await d.activity.list();
     const running = working(d);
-    const shop = shops.get(d.id);
+    const shop = asShop(d);
     const now = (deps.now?.() ?? new Date()).toISOString();
     const plan = planJob(entries, running, now, shop !== undefined);
     const [complaint, asked] = shop ? await Promise.all([shop.disputes.latest(), shop.explanations.asked()]) : [null, []];
@@ -390,10 +408,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     ),
     agents: [roster.triageAgent(await disputes.current()), roster.drilldown(await explanations.latest())],
   });
-  app.get("/api/agents", async (req) => agents(shopOf(req) ?? demo));
+  app.get("/api/agents", async (req) => agents(shopOf(req) ?? shopsOf(req).get("demo")!));
   app.post("/api/agents/check", async (req) => {
     await roster.check();
-    return agents(shopOf(req) ?? demo);
+    return agents(shopOf(req) ?? shopsOf(req).get("demo")!);
   });
 
   // The same calculations for other agents, over MCP.

@@ -539,6 +539,9 @@ select, input { min-height: 44px; border: 1px solid var(--baseline); background:
 .sign-in label { font-weight: 600; }
 .sign-in input { font-size: 1rem; min-height: 46px; background: var(--page); }
 .sign-in button { min-height: 46px; margin-top: 6px; }
+.sign-in form .muted { color: var(--text-secondary); }
+.sign-in-or { display: flex; align-items: center; gap: 12px; color: var(--text-secondary); }
+.sign-in-or::before, .sign-in-or::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
 
 /* Upload */
 .upload h2 { margin-top: 28px; }

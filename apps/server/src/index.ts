@@ -113,7 +113,7 @@ const app = await buildApp({
   ...(cfg.demoFile ? demoDeps(cfg.demoFile) : online()),
   webDist: cfg.webDist,
   mcp: cfg.mcp,
-  auth: { passcode: cfg.passcode },
+  auth: { passcode: cfg.passcode, demo: cfg.guestDemo },
   logger: !cfg.demoFile,
 });
 await app.listen({ port: cfg.port, host: cfg.host });

@@ -4,7 +4,9 @@
 
 MarginLoop is a prototype for small Indian marketplace sellers. It breaks a drop in profit per order into cost components, forecasts a fix, drafts a trial ticket with Gemini that a human approves, then checks the later settlement to see whether the fix worked.
 
-Built for Gemini 4 Sprints · Open Innovation / AI for India. **All data in this repo is synthetic.**
+**Try it:** open https://marginloop-230808414132.asia-south1.run.app and press **Try the demo**. No passcode needed.
+
+Built for Gemini 4 Sprints · Open Innovation / AI for India. **All data in this repo is synthetic.** Open source under the [MIT licence](LICENSE).
 
 > **Relation to Drilldown and TriageAgent.** The spec asked to reuse code from these two repos. They
 > are private and weren't accessible when this was built, so MarginLoop was written from scratch at
@@ -37,7 +39,7 @@ Other commands:
 |---|---|
 | `npm run start:connected -- PROJECT_ID` | The app on this computer with Gemini and [the real TriageAgent and Drilldown](#the-helpers-screen-and-settings) |
 | `npm run demo` | [The demo without internet](#demo-without-internet) |
-| `npm test` | 523 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper, the activity log, the sample shops, the demo without internet) |
+| `npm test` | 534 automated checks (core math, the comparison group, API workflow, sign-in, sheet upload, Gemini retries, the second AI check, MCP tools, the Hindi, the voice helper, the activity log, the sample shops, the demo without internet) |
 | `npm run typecheck` | TypeScript across core, server, web |
 | `npm run fixtures` | Regenerate the synthetic CSVs (deterministic) |
 | `npm run fixtures:shops` | Regenerate [the other sample shops](#sample-shops) in `fixtures/shops` (deterministic) |
@@ -319,6 +321,13 @@ Without a passcode, the app only answers on the computer it runs on. Set `APP_PA
 
 It's one shared passcode, not seller accounts: everyone who has it sees and approves the same things. Each wrong guess waits half a second, but nothing locks out repeated guesses, so use a long random passcode.
 
+**Try the demo.** With `GUEST_DEMO=1`, the sign-in screen also has a button that lets anyone in without the passcode ([`guests.ts`](apps/server/src/guests.ts)):
+
+- **Each visitor gets a separate copy of the sample shops.** It starts from the first screen. Nobody else sees it, and it can't see or change what was saved with the passcode.
+- **It's kept in memory only.** A visit is forgotten when the server restarts, after 12 hours, or when 200 newer visitors have come. To start again, sign out and press the button again.
+- **What it can spend is limited.** Gemini, the other agents and uploads have a limit per visitor, and one a day for all visitors together. One address can start 60 visits an hour. The counts go back to zero when the server restarts.
+- **Complaints are shared in one place.** A complaint that a visitor approves is really filed in TriageAgent's practice system, next to everyone else's.
+
 ### Numbers with receipts
 
 When agents pass numbers along, one agent's invented figure can become the next agent's fact. So every MarginLoop figure travels as a **claim**:
@@ -487,7 +496,7 @@ bash deploy/save-secret.sh drilldown-key PROJECT_ID
 Then deploy, and keep only the latest images. To run without one of the agents, leave out both of its settings:
 
 ```bash
-gcloud run deploy marginloop --project=PROJECT_ID --source . --region asia-south1 --service-account marginloop-app@PROJECT_ID.iam.gserviceaccount.com --min-instances 0 --max-instances 1 --cpu 1 --memory 1Gi --cpu-throttling --allow-unauthenticated --set-env-vars STORE=firestore,GOOGLE_CLOUD_PROJECT=PROJECT_ID,TRIAGE_AGENT_URL=https://TRIAGE_AGENT_HOST,DRILLDOWN_URL=https://DRILLDOWN_HOST --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest,TRIAGE_AGENT_KEY=triage-agent-key:latest,DRILLDOWN_KEY=drilldown-key:latest
+gcloud run deploy marginloop --project=PROJECT_ID --source . --region asia-south1 --service-account marginloop-app@PROJECT_ID.iam.gserviceaccount.com --min-instances 0 --max-instances 1 --cpu 1 --memory 1Gi --cpu-throttling --allow-unauthenticated --set-env-vars STORE=firestore,GUEST_DEMO=1,GOOGLE_CLOUD_PROJECT=PROJECT_ID,TRIAGE_AGENT_URL=https://TRIAGE_AGENT_HOST,DRILLDOWN_URL=https://DRILLDOWN_HOST --set-secrets GEMINI_API_KEY=gemini-api-key:latest,APP_PASSCODE=app-passcode:latest,TRIAGE_AGENT_KEY=triage-agent-key:latest,DRILLDOWN_KEY=drilldown-key:latest
 ```
 
 ```bash

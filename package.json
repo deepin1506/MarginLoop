@@ -1,6 +1,7 @@
 {
   "name": "marginloop",
   "private": true,
+  "license": "MIT",
   "version": "0.1.0",
   "description": "Why did profit per order fall, and did the change I tried actually help? A prototype for small Indian marketplace sellers.",
   "type": "module",
